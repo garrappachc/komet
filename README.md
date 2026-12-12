@@ -1,0 +1,44 @@
+# komet
+
+A minimal dock for KDE Plasma 6 (Wayland): an app list with running dots and parabolic zoom.
+
+Uses the same parts as plasmashell, so it looks and behaves like Plasma:
+
+| Concern | Provided by |
+|---|---|
+| Window list, pinned launchers, grouping, activities, startup feedback, activate/minimize | `org.kde.taskmanager` (libtaskmanager, the stock Task Manager's backend) |
+| Docking to the screen edge, reserved space | LayerShellQt (`zwlr_layer_shell_v1`, scope `dock`) |
+| Background, shadow, rounded mask | Current Plasma theme SVG (`widgets/panel-background`) via KSvg |
+| Blur + background contrast | KWindowEffects, configured from the Plasma theme (like panels) |
+| Indicator colors | Plasma theme palette |
+| Animation speed | Kirigami units (follows System Settings → Animation speed) |
+| Minimize animation target | `requestPublishDelegateGeometry` |
+
+## Build
+
+```sh
+sudo pacman -S cmake extra-cmake-modules
+cmake -B build -G Ninja -DCMAKE_INSTALL_PREFIX=~/.local
+cmake --build build && cmake --install build
+```
+
+Installing matters: KWin only hands out the window-list protocol to executables named
+in an installed `.desktop` file with `X-KDE-Wayland-Interfaces`. Run it from the
+installed path (`~/.local/bin/komet`), not from `build/`.
+
+Start on login: System Settings → Autostart → Add Application → Komet.
+
+## Use
+
+- Left click: launch / activate / minimize if already active
+- Middle click: new instance
+- Right click: New Window, Pin/Unpin, Close
+
+Pins live in `~/.config/komet/komet.conf`. Sizes and zoom are the readonly properties at
+the top of `src/Main.qml`. The zoom math is in `src/layout.mjs`; check it with
+`node src/layout.test.mjs`.
+
+## Not (yet) included
+
+Settings UI, drag-to-reorder, auto-hide, multi-monitor (shows on the primary screen),
+non-bottom edges, tooltips/previews, X11.

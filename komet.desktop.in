@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Komet
+Comment=Dock for KDE Plasma
+Exec=@CMAKE_INSTALL_FULL_BINDIR@/komet
+Icon=preferences-desktop-icons
+Categories=Qt;KDE;Utility;
+X-KDE-StartupNotify=false
+X-KDE-Wayland-Interfaces=org_kde_plasma_window_management,org_kde_plasma_activation_feedback
