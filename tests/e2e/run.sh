@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# End-to-end run of the installed dock in a private, headless KWin with its own D-Bus
+# session and a fresh config: real compositor, real input (libei), real screenshots.
+# Nothing touches the running desktop.
+#
+# Usage: tests/e2e/run.sh [outdir]       (after: cmake --build build && cmake --install build)
+# Env:   KOMET=path/to/komet  KOMET_E2E_APPS="kcalc dolphin"
+set -euo pipefail
+
+if [[ -z "${KOMET_E2E_INNER:-}" ]]; then
+    exec env KOMET_E2E_INNER=1 dbus-run-session -- "$0" "$@" 2>/dev/null # dbus-daemon chatter
+fi
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+out=$(realpath -m "${1:-$root/build/e2e}")
+ei=$root/build/ei-input
+komet=${KOMET:-$HOME/.local/bin/komet}
+apps=(${KOMET_E2E_APPS:-kcalc dolphin})
+W=1920 H=1080
+mkdir -p "$out" && rm -f "$out"/*.png "$out"/*.log
+exec 2>"$out/session.log" # dbus/portal chatter; our results go to stdout
+
+export XDG_CONFIG_HOME=$(mktemp -d) # no pins, default theme: deterministic
+export QT_FORCE_STDERR_LOGGING=1
+unset DISPLAY
+sock=komet-e2e-$$
+kwin_wayland --virtual --socket "$sock" --width $W --height $H >"$out/kwin.log" 2>&1 &
+trap 'exec 3>&- 2>/dev/null; kill $(jobs -p) 2>/dev/null; wait 2>/dev/null; rm -rf "$XDG_CONFIG_HOME"' EXIT
+for _ in $(seq 100); do [[ -S $XDG_RUNTIME_DIR/$sock ]] && break; sleep 0.1; done
+export WAYLAND_DISPLAY=$sock
+
+for app in "${apps[@]}"; do "$app" >/dev/null 2>&1 & done
+"$komet" >"$out/komet.log" 2>&1 &
+komet_pid=$!
+sleep 4
+
+# Dock geometry, mirrors the constants at the top of src/Main.qml.
+n=${#apps[@]} slot=54
+y=$((H - 8 - 32))
+icon() { echo $((W / 2 - n * slot / 2 + slot / 2 + $1 * slot)); }
+
+shot() {
+    spectacle -b -n -f -o "$out/$1.png" >/dev/null 2>&1
+    magick "$out/$1.png" -crop 900x220+$((W / 2 - 450))+$((H - 220)) +repage "$out/$1-dock.png"
+}
+
+# One input process for the whole run (see ei-input.cpp for why).
+exec 3> >("$ei")
+input() { echo "$*" >&3; sleep 0.5; }
+shot 1-rest
+input move "$(icon 0)" $y;            shot 2-hover-first
+input move "$(icon $((n - 1)))" $y;   shot 3-hover-last
+input move 200 200;                   shot 4-left
+input move "$(icon 0)" $y click right; shot 5-menu
+input move 200 200 click left;        shot 6-menu-closed
+input move "$(icon 0)" $y click left; shot 7-click-first
+input move 200 200;                   shot 8-left-after-click
+
+# Checks. Pixel diffs compare only the bar strip at the bottom edge (no windows there).
+fail=0
+check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+diffpx() {
+    local crop="[900x80+0+140]" # bottom 80 rows of the *-dock.png crops
+    magick compare -metric AE "$out/$1-dock.png$crop" "$out/$2-dock.png$crop" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1
+}
+check "komet still running"             "kill -0 $komet_pid"
+check "no QML/JS errors in komet.log"   "! grep -qE 'qrc:|TypeError|ReferenceError|Unable to assign' '$out/komet.log'"
+check "hover zooms"                     "(( \$(diffpx 1-rest 2-hover-first) > 500 ))"
+check "zoom follows the pointer"        "(( \$(diffpx 2-hover-first 3-hover-last) > 500 ))"
+check "leaving restores rest"           "(( \$(diffpx 1-rest 4-left) < 100 ))"
+check "menu closes and dock rests"      "(( \$(diffpx 1-rest 6-menu-closed) < 100 ))"
+check "leaving after a click restores"  "(( \$(diffpx 1-rest 8-left-after-click) < 100 ))"
+echo "screenshots + logs: $out"
+exit $fail

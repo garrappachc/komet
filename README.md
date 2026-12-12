@@ -38,6 +38,17 @@ Pins live in `~/.config/komet/komet.conf`. Sizes and zoom are the readonly prope
 the top of `src/Main.qml`. The zoom math is in `src/layout.mjs`; check it with
 `node src/layout.test.mjs`.
 
+## End-to-end test
+
+```sh
+cmake --build build && cmake --install build && tests/e2e/run.sh
+```
+
+Runs the installed dock in a private headless KWin (own D-Bus session, fresh config, so it never
+touches your desktop) with two apps, drives a real pointer through KWin's EIS interface
+(`build/ei-input`, libei), takes screenshots with Spectacle and checks hover zoom, zoom
+tracking, leaving, the context menu and clicks. Screenshots and logs end up in `build/e2e/`.
+
 ## Not (yet) included
 
 Settings UI, drag-to-reorder, auto-hide, multi-monitor (shows on the primary screen),
