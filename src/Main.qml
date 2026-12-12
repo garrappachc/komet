@@ -22,14 +22,13 @@ Window {
     readonly property int slot: iconSize + spacing
     readonly property int barHeight: iconSize + 2 * padding
     readonly property int exclusiveZone: gap + barHeight // read once by main.cpp
-    readonly property real baseLeft: (width - repeater.count * slot) / 2
+    readonly property real baseLeft: Math.round((width - repeater.count * slot) / 2) // whole pixels keep icons sharp
 
     property real cursor: 0 // in unzoomed coordinates, see layout.mjs
     property real hoverT: hover.hovered ? 1 : 0
     Behavior on hoverT {
         NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic }
     }
-    onWidthChanged: console.log("komet width", width, height, "count", repeater.count)
     readonly property var row: Layout.layout(repeater.count, cursor, hoverT, slot, maxZoom, zoomRadius)
 
     visible: false // shown by main.cpp after the layer-shell role is set
@@ -38,7 +37,7 @@ Window {
 
     function syncRegions() {
         const bar = Qt.rect(bg.x, bg.y, bg.width, bg.height);
-        komet.setRegions(hover.hovered ? Qt.rect(bg.x, 0, bg.width, height) : bar, bar, bg.mask());
+        komet.setRegions(hover.hovered ? Qt.rect(bg.x, 0, bg.width, height) : bar, bar);
     }
 
     HoverHandler {
@@ -89,7 +88,6 @@ Window {
         height: root.barHeight
         onXChanged: Qt.callLater(root.syncRegions)
         onWidthChanged: Qt.callLater(root.syncRegions)
-        onRepaintNeeded: Qt.callLater(root.syncRegions) // theme change: new mask
     }
 
     Repeater {
@@ -119,29 +117,43 @@ Window {
             onXChanged: publishGeometry()
             Component.onCompleted: Qt.callLater(publishGeometry)
 
+            SequentialAnimation on opacity { // launch feedback
+                running: task.model.IsStartup === true
+                loops: Animation.Infinite
+                alwaysRunToEnd: true
+                NumberAnimation { to: 0.4; duration: Kirigami.Units.longDuration * 2 }
+                NumberAnimation { to: 1; duration: Kirigami.Units.longDuration * 2 }
+            }
+
+            // At rest: native-size icon on whole pixels, as sharp as the theme can draw it.
             Kirigami.Icon {
+                id: restIcon
+                visible: !bigIcon.visible
+                x: Math.round((parent.width - width) / 2)
+                y: parent.height - root.padding - height
+                width: root.iconSize
+                height: width
+                source: task.model.decoration
+            }
+
+            // Zooming: rendered once at max size and scaled on the GPU from a mipmapped layer,
+            // so zooming never re-rasterizes the icon. Only used while this icon is magnified.
+            Kirigami.Icon {
+                id: bigIcon
+                readonly property int size: Math.round(root.iconSize * root.maxZoom)
+                visible: task.zoom > 1.001
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: root.padding
-                // Rendered once at max size and scaled on the GPU from a mipmapped layer:
-                // zooming never re-rasterizes the icon.
-                width: root.iconSize * root.maxZoom
-                height: width
+                width: size
+                height: size
                 roundToIconSize: false
-                scale: task.zoom / root.maxZoom
+                scale: task.zoom * root.iconSize / size
                 transformOrigin: Item.Bottom
                 layer.enabled: true
                 layer.mipmap: true
                 layer.smooth: true
                 source: task.model.decoration
-
-                SequentialAnimation on opacity { // launch feedback
-                    running: task.model.IsStartup === true
-                    loops: Animation.Infinite
-                    alwaysRunToEnd: true
-                    NumberAnimation { to: 0.4; duration: Kirigami.Units.longDuration * 2 }
-                    NumberAnimation { to: 1; duration: Kirigami.Units.longDuration * 2 }
-                }
             }
 
             Rectangle { // running indicator

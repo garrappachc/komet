@@ -2,6 +2,7 @@
 #include <KScreen/ConfigMonitor>
 #include <KScreen/GetConfigOperation>
 #include <KScreen/Output>
+#include <KSvg/FrameSvg>
 #include <KWindowEffects>
 #include <LayerShellQt/Window>
 #include <Plasma/Theme>
@@ -20,38 +21,45 @@ public:
     explicit Komet(Plasma::Theme *theme)
         : m_theme(theme)
     {
+        // Same SVG the QML draws; resolves to the current Plasma theme.
+        m_frame.setImagePath(QStringLiteral("widgets/panel-background"));
         connect(theme, &Plasma::Theme::themeChanged, this, &Komet::apply);
     }
 
     QWindow *window = nullptr;
 
-    Q_INVOKABLE void setRegions(const QRectF &input, const QRectF &background, const QRegion &svgMask)
+    Q_INVOKABLE void setRegions(const QRectF &input, const QRectF &background)
     {
         m_input = input.toAlignedRect();
-        const QRect bg = background.toAlignedRect();
-        m_blur = svgMask.isEmpty() ? QRegion(bg) : svgMask.translated(bg.topLeft());
+        m_background = background.toAlignedRect();
         apply();
     }
 
-private:
+    // Also called after the surface is recreated (moving screens unmaps/remaps it).
     void apply()
     {
-        if (!window) {
+        // An empty region means "whole surface" to KWin, so never send one.
+        if (!window || m_background.isEmpty()) {
             return;
         }
+        m_frame.resizeFrame(m_background.size());
+        const QRegion mask = m_frame.mask();
+        const QRegion blur = mask.isEmpty() ? QRegion(m_background) : mask.translated(m_background.topLeft());
         window->setMask(m_input);
-        KWindowEffects::enableBlurBehind(window, m_theme->blurBehindEnabled(), m_blur);
+        KWindowEffects::enableBlurBehind(window, m_theme->blurBehindEnabled(), blur);
         KWindowEffects::enableBackgroundContrast(window,
                                                  m_theme->backgroundContrastEnabled(),
                                                  m_theme->backgroundContrast(),
                                                  m_theme->backgroundIntensity(),
                                                  m_theme->backgroundSaturation(),
-                                                 m_blur);
+                                                 blur);
     }
 
+private:
     Plasma::Theme *m_theme;
+    KSvg::FrameSvg m_frame;
     QRegion m_input;
-    QRegion m_blur;
+    QRect m_background;
 };
 
 int main(int argc, char **argv)
@@ -101,6 +109,7 @@ int main(int argc, char **argv)
         window->setScreen(target);
         ls->setScreen(target);
         window->show();
+        komet.apply();
     };
     QObject::connect(new KScreen::GetConfigOperation, &KScreen::ConfigOperation::finished, &app, [&](KScreen::ConfigOperation *op) {
         config = qobject_cast<KScreen::GetConfigOperation *>(op)->config();
