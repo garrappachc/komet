@@ -8,9 +8,13 @@
 set -euo pipefail
 
 if [[ -z "${KOMET_E2E_INNER:-}" ]]; then
-    exec env KOMET_E2E_INNER=1 dbus-run-session -- "$0" "$@" 2>/dev/null # dbus-daemon chatter
+    # Results go to fd 9; the bus and the services it starts get /dev/null, so they can't
+    # hold a pipe (e.g. `run.sh | tail`) open.
+    exec 9>&1
+    exec env KOMET_E2E_INNER=1 dbus-run-session -- "$0" "$@" >/dev/null 2>&1
 fi
 
+exec >&9 9>&-
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$(realpath -m "${1:-$root/build/e2e}")
 ei=$root/build/ei-input
@@ -57,6 +61,10 @@ input move "$(icon 0)" $y click left; shot 7-click-first
 input move 200 200;                   shot 8-left-after-click
 input move "$(icon 0)" $y press left; input move $(( $(icon 0) + 15 )) $y; input move "$(icon 1)" $y
 input release left; input move 200 200; shot 9-dragged
+# "Configure Dock…" is the last menu item; the menu flips up, so it sits just above the click.
+input move "$(icon 0)" $y click right; input move $(( $(icon 0) + 40 )) $((y - 85)) click left
+sleep 1;                              shot 10-settings
+input move 1006 454 click left;       shot 11-icon-size-up # "+" of "Icon size" (fixed layout)
 
 # Expected after the drag: the rest image with the first two icon slots swapped.
 x0=$((450 - n * slot / 2)) x1=$((450 - n * slot / 2 + slot))
@@ -80,5 +88,7 @@ check "leaving restores rest"           "(( \$(diffpx 1-rest 4-left) < 100 ))"
 check "menu closes and dock rests"      "(( \$(diffpx 1-rest 6-menu-closed) < 100 ))"
 check "leaving after a click restores"  "(( \$(diffpx 1-rest 8-left-after-click) < 100 ))"
 check "drag reorders, mirrors rest"     "(( \$(diffpx 9-dragged 1-rest) > 500 && \$(diffpx 9-dragged 1-rest-swapped) < 100 ))"
+check "settings window opens"           "(( \$(magick compare -metric AE '$out/9-dragged.png' '$out/10-settings.png' null: 2>&1 | cut -d' ' -f1 | cut -d. -f1) > 10000 ))"
+check "icon size applies live"          "(( \$(diffpx 10-settings 11-icon-size-up) > 500 ))"
 echo "screenshots + logs: $out"
 exit $fail

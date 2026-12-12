@@ -88,7 +88,6 @@ int main(int argc, char **argv)
     ls->setScope(QStringLiteral("dock"));
     ls->setLayer(LayerShellQt::Window::LayerTop);
     ls->setAnchors({LayerShellQt::Window::AnchorBottom, LayerShellQt::Window::AnchorLeft, LayerShellQt::Window::AnchorRight});
-    ls->setExclusiveZone(window->property("exclusiveZone").toInt());
     ls->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
 
     // Qt's primaryScreen() doesn't follow Plasma's screen priority on Wayland; libkscreen does.

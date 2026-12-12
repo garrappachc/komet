@@ -15,7 +15,7 @@ find_package(KF6Svg REQUIRED)
 qt_standard_project_setup(REQUIRES 6.8)
 
 qt_add_executable(komet src/main.cpp)
-qt_add_qml_module(komet URI Komet NO_IMPORT_SCAN QML_FILES src/Main.qml src/layout.mjs)
+qt_add_qml_module(komet URI Komet NO_IMPORT_SCAN QML_FILES src/Main.qml src/SettingsWindow.qml src/layout.mjs)
 target_link_libraries(komet PRIVATE Qt6::Quick KF6::WindowSystem LayerShellQt::Interface Plasma::Plasma KF6::Screen KF6::Svg)
 
 # e2e input helper, see tests/e2e/run.sh. Not installed.
@@ -29,3 +29,4 @@ target_link_libraries(ei-input PRIVATE Qt6::DBus PkgConfig::LIBEI)
 configure_file(komet.desktop.in komet.desktop @ONLY)
 install(TARGETS komet)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/komet.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES data/komet.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps)

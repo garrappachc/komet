@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtCore
 import org.kde.kirigami as Kirigami
+import org.kde.layershell as LayerShell
 import org.kde.ksvg as KSvg
 import org.kde.taskmanager as TaskManager
 import "layout.mjs" as Layout
@@ -11,17 +12,17 @@ import "layout.mjs" as Layout
 Window {
     id: root
 
-    // ponytail: calibration knobs, not a settings UI. Add KConfig + a KCM when someone needs them.
-    readonly property int iconSize: 48
-    readonly property real maxZoom: 1.7
+    // User settings live in `config` (SettingsWindow.qml); spacing/padding are internal.
+    readonly property int iconSize: config.iconSize
+    readonly property real maxZoom: Math.max(1, config.maxZoom)
     readonly property int spacing: 6
     readonly property int padding: 8
-    readonly property int gap: 8 // distance from the screen edge (floating look)
-    readonly property real zoomRadius: 3 * slot
+    readonly property int gap: config.gap // distance from the screen edge (floating look)
+    readonly property real zoomRadius: config.zoomReach * slot
 
     readonly property int slot: iconSize + spacing
     readonly property int barHeight: iconSize + 2 * padding
-    readonly property int exclusiveZone: gap + barHeight // read once by main.cpp
+    LayerShell.Window.exclusionZone: gap + barHeight // role itself is set up in main.cpp
     readonly property real baseLeft: Math.round((width - repeater.count * slot) / 2) // whole pixels keep icons sharp
 
     property real cursor: 0 // in unzoomed coordinates, see layout.mjs
@@ -47,12 +48,14 @@ Window {
     }
 
     TaskManager.ActivityInfo { id: activityInfo }
+    TaskManager.VirtualDesktopInfo { id: desktopInfo }
 
     TaskManager.TasksModel {
         id: tasksModel
         activity: activityInfo.currentActivity
         filterByActivity: true
-        filterByVirtualDesktop: false // dock semantics: a dot means "running anywhere"
+        virtualDesktop: desktopInfo.currentDesktop
+        filterByVirtualDesktop: config.currentDesktopOnly // default off: a dot means "running anywhere"
         groupMode: TaskManager.TasksModel.GroupApplications
         groupInline: false
         sortMode: TaskManager.TasksModel.SortManual
@@ -61,9 +64,25 @@ Window {
         hideActivatedLaunchers: true
     }
 
-    // Pinned launchers persist in ~/.config/komet/komet.conf
+    // Pins and settings persist in ~/.config/komet/komet.conf
     Settings {
+        id: config
         property alias launchers: tasksModel.launcherList
+        property int iconSize: 48
+        property real maxZoom: 1.7
+        property int zoomReach: 3 // icons the magnification spreads over, each side
+        property int gap: 8
+        property bool currentDesktopOnly: false
+    }
+
+    property SettingsWindow settingsWindow: null
+    function openSettings() {
+        if (!settingsWindow) {
+            settingsWindow = Qt.createComponent("SettingsWindow.qml").createObject(null, { config: config });
+        }
+        settingsWindow.show();
+        settingsWindow.raise();
+        settingsWindow.requestActivate();
     }
 
     KSvg.FrameSvgItem {
@@ -230,6 +249,12 @@ Window {
             visible: menu.m.IsWindow === true
             height: visible ? implicitHeight : 0
             onTriggered: tasksModel.requestClose(menu.task.modelIndex())
+        }
+        MenuSeparator {}
+        MenuItem {
+            text: "Configure Dock…"
+            icon.name: "configure"
+            onTriggered: root.openSettings()
         }
     }
 }
