@@ -55,6 +55,15 @@ input move "$(icon 0)" $y click right; shot 5-menu
 input move 200 200 click left;        shot 6-menu-closed
 input move "$(icon 0)" $y click left; shot 7-click-first
 input move 200 200;                   shot 8-left-after-click
+input move "$(icon 0)" $y press left; input move $(( $(icon 0) + 15 )) $y; input move "$(icon 1)" $y
+input release left; input move 200 200; shot 9-dragged
+
+# Expected after the drag: the rest image with the first two icon slots swapped.
+x0=$((450 - n * slot / 2)) x1=$((450 - n * slot / 2 + slot))
+magick "$out/1-rest-dock.png" \
+    \( -clone 0 -crop ${slot}x220+$x0+0 +repage \) \( -clone 0 -crop ${slot}x220+$x1+0 +repage \) \
+    \( -clone 0 -clone 2 -geometry +$x0+0 -composite -clone 1 -geometry +$x1+0 -composite \) \
+    -delete 0-2 "$out/1-rest-swapped-dock.png"
 
 # Checks. Pixel diffs compare only the bar strip at the bottom edge (no windows there).
 fail=0
@@ -70,5 +79,6 @@ check "zoom follows the pointer"        "(( \$(diffpx 2-hover-first 3-hover-last
 check "leaving restores rest"           "(( \$(diffpx 1-rest 4-left) < 100 ))"
 check "menu closes and dock rests"      "(( \$(diffpx 1-rest 6-menu-closed) < 100 ))"
 check "leaving after a click restores"  "(( \$(diffpx 1-rest 8-left-after-click) < 100 ))"
+check "drag reorders, mirrors rest"     "(( \$(diffpx 9-dragged 1-rest) > 500 && \$(diffpx 9-dragged 1-rest-swapped) < 100 ))"
 echo "screenshots + logs: $out"
 exit $fail

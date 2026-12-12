@@ -1,5 +1,5 @@
 // Injects real pointer input into the KWin on the current session bus via libei.
-// Usage: ei-input move X Y | click left|right|middle | sleep MS ...   (logical px)
+// Usage: ei-input move X Y | click|press|release left|right|middle | sleep MS ...   (logical px)
 //        ei-input < commands     (one long-lived device; same commands, one or more per line)
 // Keep one process for a whole scenario: each connection adds and removes a pointer device,
 // and with no other pointer the seat drops its pointer capability, so clients never get leave.
@@ -80,10 +80,13 @@ int main(int argc, char **argv)
                 ei_device_pointer_motion_absolute(pointer, args[i + 1].toDouble(), args[i + 2].toDouble());
                 ei_device_frame(pointer, ei_now(ei));
                 i += 2;
-            } else if (cmd == "click" && i + 1 < args.size()) {
+            } else if ((cmd == "click" || cmd == "press" || cmd == "release") && i + 1 < args.size()) {
                 const QByteArray &b = args[++i];
                 const uint32_t code = b == "right" ? BTN_RIGHT : b == "middle" ? BTN_MIDDLE : BTN_LEFT;
                 for (bool down : {true, false}) {
+                    if ((cmd == "press" && !down) || (cmd == "release" && down)) {
+                        continue;
+                    }
                     ei_device_button_button(buttons, code, down);
                     ei_device_frame(buttons, ei_now(ei));
                     pump(ei, 30);

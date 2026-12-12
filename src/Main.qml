@@ -167,6 +167,23 @@ Window {
                 color: task.model.IsActive ? plasmaTheme.palette.highlight : plasmaTheme.palette.windowText
             }
 
+            // Drag to reorder: live, like the stock task manager. The slot under the pointer in
+            // unzoomed coordinates is the target (the zoom keeps that point fixed, see layout.mjs).
+            DragHandler {
+                target: null
+                yAxis.enabled: false
+                onCentroidChanged: {
+                    if (!active) {
+                        return;
+                    }
+                    const to = Math.floor((centroid.scenePosition.x - root.baseLeft) / root.slot);
+                    if (to !== task.index && to >= 0 && to < repeater.count) {
+                        tasksModel.move(task.index, to);
+                    }
+                }
+                onActiveChanged: if (!active) tasksModel.syncLaunchers() // persist pinned order
+            }
+
             TapHandler {
                 acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                 onTapped: (point, button) => {
