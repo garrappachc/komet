@@ -172,7 +172,7 @@ Window {
                 onTapped: (point, button) => {
                     if (button === Qt.RightButton) {
                         menu.task = task;
-                        menu.popup();
+                        menu.popup(task, point.position.x, point.position.y); // Wayland: no global cursor pos
                     } else if (button === Qt.MiddleButton) {
                         tasksModel.requestNewInstance(task.modelIndex());
                     } else if (task.model.IsWindow && task.model.IsActive) {
