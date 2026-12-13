@@ -2,6 +2,45 @@
 
 A minimal dock for KDE Plasma 6 (Wayland): pinned apps | running apps, with running dots and parabolic zoom.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/zoom-dark.png">
+  <img src="docs/gallery/zoom-light.png" alt="Komet magnifying the icon under the pointer, with a tooltip">
+</picture>
+
+## Gallery
+
+Real screenshots from KWin, in your browser's light or dark theme (Breeze Light / Breeze Dark).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/rest-dark.png">
+  <img src="docs/gallery/rest-light.png" alt="The dock at rest: pinned apps, a separator, a running unpinned app, the trash">
+</picture>
+
+Pinned apps first, then running ones, then the trash; dots mark running apps. Blur and
+contrast come from the Plasma theme.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/menu-dark.png">
+  <img src="docs/gallery/menu-light.png" alt="Right-click menu: New Window, Unpin, Close, Configure Dock">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/bounce-dark.png">
+  <img src="docs/gallery/bounce-light.png" alt="An icon bouncing while its app starts">
+</picture>
+
+Right click for the usual actions; an app bounces while it starts.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/settings-dark.png">
+  <img src="docs/gallery/settings-light.png" alt="The Configure Komet window">
+</picture>
+
+Everything applies live. Regenerate these with `docs/gallery.sh light` and `docs/gallery.sh dark`
+(a private nested KWin with a throwaway home, so nothing on your desktop is touched).
+
+## How it works
+
 Uses the same parts as plasmashell, so it looks and behaves like Plasma:
 
 | Concern | Provided by |
@@ -10,7 +49,7 @@ Uses the same parts as plasmashell, so it looks and behaves like Plasma:
 | Docking to the screen edge, reserved space | LayerShellQt (`zwlr_layer_shell_v1`, scope `dock`) |
 | Background, shadow, rounded mask | Current Plasma theme SVG (`widgets/panel-background`) via KSvg |
 | Blur + background contrast | KWindowEffects, configured from the Plasma theme (like panels) |
-| Indicator colors | Plasma theme palette |
+| Indicator colors | Plasma theme colours (`Plasma::Theme::color`) |
 | Animation speed | Kirigami units (follows System Settings → Animation speed) |
 | Minimize animation target | `requestPublishDelegateGeometry` |
 

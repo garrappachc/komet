@@ -8,6 +8,12 @@
 set -euo pipefail
 
 if [[ -z "${KOMET_E2E_INNER:-}" ]]; then
+    # A throwaway home for everything: this script, the session bus and whatever the bus
+    # starts (kactivitymanagerd, portals, D-Bus-activated apps). Separate statements: in one
+    # `export`, $HOME would still expand to the real home.
+    export KOMET=${KOMET:-$HOME/.local/bin/komet}
+    export HOME=$(mktemp -d)
+    export XDG_CONFIG_HOME=$HOME/.config XDG_DATA_HOME=$HOME/.local/share XDG_STATE_HOME=$HOME/.local/state XDG_CACHE_HOME=$HOME/.cache
     # Results go to fd 9; the bus and the services it starts get /dev/null, so they can't
     # hold a pipe (e.g. `run.sh | tail`) open.
     exec 9>&1
@@ -18,20 +24,21 @@ exec >&9 9>&-
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$(realpath -m "${1:-$root/build/e2e}")
 ei=$root/build/ei-input
-komet=${KOMET:-$HOME/.local/bin/komet}
+komet=$KOMET
 apps=(${KOMET_E2E_APPS:-kcalc dolphin})
 W=1920 H=1080
 mkdir -p "$out" && rm -f "$out"/*.png "$out"/*.log
 exec 2>"$out/session.log" # dbus/portal chatter; our results go to stdout
 
-export XDG_CONFIG_HOME=$(mktemp -d) # no pins, default theme: deterministic
+[[ $HOME == /tmp/* && $XDG_CONFIG_HOME == /tmp/* && $XDG_DATA_HOME == /tmp/* ]] || { echo "refusing: not in a throwaway home" >&2; exit 1; }
+mkdir -p "$XDG_CONFIG_HOME" # empty: no pins, default theme, deterministic
 export QT_FORCE_STDERR_LOGGING=1
 unset DISPLAY
 sock=komet-e2e-$$
 kwin_wayland --virtual --socket "$sock" --width $W --height $H >"$out/kwin.log" 2>&1 &
 # Bus-activated services (kactivitymanagerd, ksecretd, portals) outlive dbus-run-session.
 cleanup() {
-    kill ${EI_PID:-} $(jobs -p) 2>/dev/null; wait 2>/dev/null; rm -rf "$XDG_CONFIG_HOME"
+    kill ${EI_PID:-} $(jobs -p) 2>/dev/null; wait 2>/dev/null; rm -rf "$HOME"
     for p in /proc/[0-9]*; do
         [[ ${p#/proc/} == $$ ]] && continue
         grep -qzx "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" "$p/environ" 2>/dev/null && kill "${p#/proc/}" 2>/dev/null

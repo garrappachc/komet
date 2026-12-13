@@ -75,8 +75,12 @@ no keyboard) on the primary screen, then shows it. Its height is yours.
   the bar (shaped like the theme's panel SVG). Call it whenever the bar or
   the hover state changes, as `syncRegions()` in `Main.qml` does. An empty
   rect is ignored.
-- `plasmaTheme`: the Plasma theme (`Plasma::Theme`): `plasmaTheme.palette`
-  and the rest of its properties.
+- `komet.textColor`, `komet.highlightColor`: the Plasma theme's colours for
+  things drawn on the panel (dots, lines, highlights); they follow theme
+  changes. Use these, not `plasmaTheme.palette`, which is undefined in QML
+  (a Rectangle given it silently turns white).
+- `plasmaTheme`: the Plasma theme (`Plasma::Theme`): `themeName`,
+  `blurBehindEnabled`, `backgroundContrast` and the rest of its properties.
 - `komet.exec(argv, callback)`: runs a program (no shell; use
   `["sh", "-c", "..."]` if you need one) and calls
   `callback(exitCode, stdout, stderr)` when it ends. A program that can't
@@ -148,6 +152,9 @@ D-Bus) is a change to komet itself: say so rather than faking it.
   auto-hide on, a hidden dock has just its 1 px strip at the bottom edge: a
   drop target must count a drag over that strip as hovering, so the dock
   comes up for it.
+- `FolderListModel` given a folder that doesn't exist lists the working
+  directory instead, silently. Check `folder` against what you set before
+  trusting `count` (see `Trash.qml`).
 - `ui/` may hold more than QML: tests or notes next to the code are fine
   (e.g. a `node` test for `layout.mjs`); only `.qml` and `.mjs` files that
   `Main.qml` uses are loaded.

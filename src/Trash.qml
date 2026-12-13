@@ -14,7 +14,12 @@ Item {
     readonly property real zoom: width / dock.slot
     // ponytail: home trash only; trashes on other mounts ($topdir/.Trash-$uid) aren't watched.
     property url dir: StandardPaths.writableLocation(StandardPaths.GenericDataLocation) + "/Trash/files"
-    readonly property int itemCount: files.count
+    // A missing folder makes FolderListModel list the working directory instead, so only
+    // trust the count while it really shows the trash (which may not exist yet).
+    // (It changes `folder` without a signal: status/count make this binding re-read it.)
+    readonly property bool watching: files.status === FolderListModel.Ready && files.count >= 0
+                                     && files.folder.toString() === dir.toString()
+    readonly property int itemCount: watching ? files.count : 0
     readonly property string iconName: itemCount > 0 ? "user-trash-full" : "user-trash"
 
     FolderListModel {
@@ -24,6 +29,12 @@ Item {
         showHidden: true
         showDotAndDotDot: false
         showOnlyReadable: false
+    }
+    Timer { // until the first file is trashed, the folder doesn't exist: look again
+        running: !trash.watching
+        interval: 5000
+        repeat: true
+        onTriggered: files.folder = trash.dir
     }
 
     function open() {
@@ -78,7 +89,7 @@ Item {
         width: trash.width - trash.dock.spacing / 2
         height: width
         radius: Kirigami.Units.cornerRadius
-        color: plasmaTheme.palette.highlight
+        color: komet.highlightColor
         opacity: 0.3
     }
 

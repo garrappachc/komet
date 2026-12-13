@@ -67,6 +67,10 @@ static void copyBuiltin(const QString &to)
 class Komet : public QObject
 {
     Q_OBJECT
+    // The Plasma theme's colours for things on the panel. (Plasma::Theme's QPalette is
+    // undefined in QML, so these are the way to get them.)
+    Q_PROPERTY(QColor textColor READ textColor NOTIFY colorsChanged)
+    Q_PROPERTY(QColor highlightColor READ highlightColor NOTIFY colorsChanged)
 public:
     Komet(Plasma::Theme *theme, QQmlEngine *engine)
         : QObject(engine)
@@ -76,9 +80,24 @@ public:
         // Same SVG the QML draws; resolves to the current Plasma theme.
         m_frame.setImagePath(QStringLiteral("widgets/panel-background"));
         connect(theme, &Plasma::Theme::themeChanged, this, &Komet::apply);
+        connect(theme, &Plasma::Theme::themeChanged, this, &Komet::colorsChanged);
     }
 
     QWindow *window = nullptr;
+
+    QColor textColor() const
+    {
+        return m_theme->color(Plasma::Theme::TextColor);
+    }
+    QColor highlightColor() const
+    {
+        return m_theme->color(Plasma::Theme::HighlightColor);
+    }
+
+Q_SIGNALS:
+    void colorsChanged();
+
+public:
 
     Q_INVOKABLE void setRegions(const QRectF &input, const QRectF &background)
     {

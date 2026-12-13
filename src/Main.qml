@@ -193,7 +193,7 @@ Window {
             width: 1
             height: Math.round(root.iconSize * 0.75)
             y: Math.round(bg.y + (bg.height - height) / 2)
-            color: plasmaTheme.palette.windowText
+            color: komet.textColor
             opacity: 0.4
         }
 
@@ -203,7 +203,7 @@ Window {
             width: 1
             height: Math.round(root.iconSize * 0.75)
             y: Math.round(bg.y + (bg.height - height) / 2)
-            color: plasmaTheme.palette.windowText
+            color: komet.textColor
             opacity: 0.4
         }
 
@@ -343,7 +343,7 @@ Window {
                     width: 4
                     height: 4
                     radius: 2
-                    color: task.model.IsActive ? plasmaTheme.palette.highlight : plasmaTheme.palette.windowText
+                    color: task.model.IsActive ? komet.highlightColor : komet.textColor
                 }
 
                 // Drag to reorder: live, like the stock task manager. The slot under the pointer in
