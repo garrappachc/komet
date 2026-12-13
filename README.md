@@ -20,6 +20,13 @@ Pinned apps first, then running ones, then the trash; dots mark running apps. Bl
 contrast come from the Plasma theme.
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/previews-dark.png">
+  <img src="docs/gallery/previews-light.png" alt="Live window previews of two Dolphin windows above the dock">
+</picture>
+
+Rest on a running app for live previews of its windows; click one to switch to it.
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/menu-dark.png">
   <img src="docs/gallery/menu-light.png" alt="Right-click menu: New Window, Unpin, Close, Configure Dock">
 </picture>
@@ -52,6 +59,7 @@ Uses the same parts as plasmashell, so it looks and behaves like Plasma:
 | Indicator colors | Plasma theme colours (`Plasma::Theme::color`) |
 | Animation speed | Kirigami units (follows System Settings → Animation speed) |
 | Minimize animation target | `requestPublishDelegateGeometry` |
+| Window previews | KWin screencasts (`zkde_screencast_unstable_v1`) over PipeWire, via `ScreencastingRequest` + `PipeWireSourceItem`, like the stock task manager |
 
 ## Build
 
@@ -71,14 +79,14 @@ Start on login: System Settings → Autostart → Add Application → Komet.
 
 - Left click: launch / activate / minimize if already active
 - Middle click: new instance
-- Hover: app name tooltip
+- Hover: app name tooltip; rest on a running app for live window previews (click one to switch to it)
 - Trash (right end): click opens it, drop files to trash them, right click: Open, Empty Trash
 - Drag: reorder (within pinned or within running apps)
 - Auto-hide on: push the pointer against the bottom edge under the dock to bring it back
 - Right click: New Window, Pin/Unpin, Close, Configure Dock…
 
 The settings window (icon size, spacing, magnification and its reach, distance from the screen edge,
-auto-hide, current-desktop-only) applies changes live. Pins and settings live in
+auto-hide, current-desktop-only, window previews) applies changes live. Pins and settings live in
 `~/.config/komet/komet.conf`. The zoom math is in `src/layout.mjs`; check it with
 `node src/layout.test.mjs`.
 
@@ -117,4 +125,4 @@ software). Its screenshots are uploaded as the `e2e` artifact.
 ## Not (yet) included
 
 Dodge-windows hiding, multi-monitor (shows on the primary screen),
-non-bottom edges, window previews, X11.
+non-bottom edges, X11.

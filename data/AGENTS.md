@@ -19,6 +19,7 @@ the shipped dock is special: it is built from the same parts you have.
 |---|---|---|
 | `ui/Main.qml` | the dock: window, bar, icons, zoom, menu, auto-hide | you (copied from `default/` on first start) |
 | `ui/SettingsWindow.qml` | the "Configure Dock…" window | you |
+| `ui/Previews.qml` | window previews: live thumbnails of a running app's windows | you |
 | `ui/Trash.qml` | the Trash applet: the example to copy for a new applet | you |
 | `ui/layout.mjs` | the zoom math, a pure function | you |
 | `ui/*` | anything else you add: more `.qml` files are types usable from `Main.qml` by file name | you |
@@ -69,10 +70,11 @@ The root of `Main.qml` must be a `Window` with `visible: false`: komet makes
 it a layer-shell surface (scope `dock`, top layer, anchored bottom/left/right,
 no keyboard) on the primary screen, then shows it. Its height is yours.
 
-- `komet.setRegions(input, background)` (two `rect`s in window coordinates):
-  `input` is where the surface takes pointer input, everything else is
-  click-through; `background` is where KWin blurs and adds contrast behind
-  the bar (shaped like the theme's panel SVG). Call it whenever the bar or
+- `komet.setRegions(input, background[, popup])` (`rect`s in window
+  coordinates): `input` is where the surface takes pointer input, everything
+  else is click-through; `background`, and `popup` if given (the previews
+  panel), are where KWin blurs and adds contrast (shaped like the theme's
+  panel SVG). Call it whenever the bar or
   the hover state changes, as `syncRegions()` in `Main.qml` does. An empty
   rect is ignored.
 - `komet.textColor`, `komet.highlightColor`: the Plasma theme's colours for
@@ -128,6 +130,10 @@ no keyboard) on the primary screen, then shows it. Its height is yours.
 - `QtQuick.Controls` (Breeze-styled): `Menu`, `ToolTip`, `SpinBox`, ...
 - `QtCore`: `Settings` (persists into `komet.conf`).
 - `Qt.labs.folderlistmodel`: list and watch a folder.
+- Live window thumbnails: `TaskManager.ScreencastingRequest { uuid }` (a
+  window id from the `WinIdList` role) gives a `nodeId` for
+  `PipeWireSourceItem` (`import org.kde.pipewire`). See `Previews.qml`; the
+  stream runs while the item exists, so create them only when shown.
 - `Qt.openUrlExternally(url)`: open a file, folder or `trash:/` in its app.
 - Other modules: `ls /usr/lib/qt6/qml/`, and read their `.qmltypes`.
 

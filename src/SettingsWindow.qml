@@ -96,5 +96,11 @@ QQC2.ApplicationWindow {
             checked: win.config.currentDesktopOnly
             onToggled: win.config.currentDesktopOnly = checked
         }
+
+        QQC2.CheckBox {
+            text: "Show window previews on hover"
+            checked: win.config.previews
+            onToggled: win.config.previews = checked
+        }
     }
 }

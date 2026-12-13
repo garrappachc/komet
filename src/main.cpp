@@ -34,7 +34,7 @@
 // See data/AGENTS.md, installed to ~/.config/komet/AGENTS.md on every start.
 
 static const QString builtinDir = QStringLiteral(":/qt/qml/Komet/src/");
-static const QStringList uiFiles = {QStringLiteral("Main.qml"), QStringLiteral("SettingsWindow.qml"), QStringLiteral("Trash.qml"), QStringLiteral("layout.mjs")};
+static const QStringList uiFiles = {QStringLiteral("Main.qml"), QStringLiteral("SettingsWindow.qml"), QStringLiteral("Trash.qml"), QStringLiteral("Previews.qml"), QStringLiteral("layout.mjs")};
 
 static QString home()
 {
@@ -99,10 +99,13 @@ Q_SIGNALS:
 
 public:
 
-    Q_INVOKABLE void setRegions(const QRectF &input, const QRectF &background)
+    // input: where the surface takes pointer input. background, and optionally a popup (the
+    // window previews): panel-SVG-shaped areas that get blur and contrast.
+    Q_INVOKABLE void setRegions(const QRectF &input, const QRectF &background, const QRectF &popup = QRectF())
     {
         m_input = input.toAlignedRect();
         m_background = background.toAlignedRect();
+        m_popup = popup.toAlignedRect();
         apply();
     }
 
@@ -151,9 +154,10 @@ public:
         if (!window || m_background.isEmpty()) {
             return;
         }
-        m_frame.resizeFrame(m_background.size());
-        const QRegion mask = m_frame.mask();
-        const QRegion blur = mask.isEmpty() ? QRegion(m_background) : mask.translated(m_background.topLeft());
+        QRegion blur = shape(m_background);
+        if (!m_popup.isEmpty()) {
+            blur += shape(m_popup);
+        }
         window->setMask(m_input);
         KWindowEffects::enableBlurBehind(window, m_theme->blurBehindEnabled(), blur);
         KWindowEffects::enableBackgroundContrast(window,
@@ -165,6 +169,14 @@ public:
     }
 
 private:
+    // The panel SVG's own outline (rounded corners) at this size and place.
+    QRegion shape(const QRect &rect)
+    {
+        m_frame.resizeFrame(rect.size());
+        const QRegion mask = m_frame.mask();
+        return mask.isEmpty() ? QRegion(rect) : mask.translated(rect.topLeft());
+    }
+
     void call(const QJSValue &callback, const QJSValueList &args)
     {
         if (!callback.isCallable()) {
@@ -185,6 +197,7 @@ private:
     KSvg::FrameSvg m_frame;
     QRegion m_input;
     QRect m_background;
+    QRect m_popup;
 };
 
 // Loads a UI folder into its own engine; problems end up in `errors`.

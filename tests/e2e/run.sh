@@ -94,11 +94,11 @@ input move 200 200;                   shot 9-pinned
 # "Configure Dock…" is the last menu item; the menu flips up, so it sits just above the click.
 input move "$(icon 0)" $y click right; input move $(( $(icon 0) + 40 )) $((y - 85)) click left
 sleep 1;                              shot 10-settings
-input move 980 424 scroll up;          shot 11-icon-size-up # over the "Icon size" field; any SpinBox style
-input move 930 578 click left         # "Hide automatically"
+input move 980 411 scroll up;          shot 11-icon-size-up # over the "Icon size" field; any SpinBox style
+input move 930 565 click left         # "Hide automatically"
 input move 200 200; sleep 1;          shot 12-hidden
 input move $((W / 2)) $((H - 1));     shot 13-revealed # pushed against the bottom edge
-input move 930 578 click left         # auto-hide off again, so the dock stays in the shots
+input move 930 565 click left         # auto-hide off again, so the dock stays in the shots
 input move 200 200; sleep 1;          shot 14-before-edit
 
 # The agent loop: edit ui/, the dock reloads; a broken edit keeps the last good UI running.
@@ -133,6 +133,10 @@ check "no QML/JS errors in komet.log"   "! grep -qE 'qrc:|TypeError|ReferenceErr
 check "hover zooms"                     "(( \$(diffpx 1-rest 2-hover-first) > 500 ))"
 check "zoom follows the pointer"        "(( \$(diffpx 2-hover-first 3-hover-last) > 500 ))"
 toppx() { magick compare -metric AE "$out/$1-dock.png[900x110+0+0]" "$out/$2-dock.png[900x110+0+0]" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1; }
+above() { # pixels differing above the dock, where the window previews open
+    magick compare -metric AE "$out/$1.png[900x200+$((W / 2 - 450))+$((H - 420))]" "$out/$2.png[900x200+$((W / 2 - 450))+$((H - 420))]" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1
+}
+check "window previews open on a running app" "(( \$(above 1-rest 3-tooltip) > 500 && \$(above 1-rest 4-left) < 100 ))" # 0 without previews
 check "tooltip shows above the icon"    "(( \$(toppx 1-rest 3-tooltip) > 200 && \$(toppx 1-rest 4-left) < 100 ))"
 check "leaving restores rest"           "(( \$(diffpx 1-rest 4-left) < 100 ))"
 check "menu closes and dock rests"      "(( \$(diffpx 1-rest 6-menu-closed) < 100 ))"

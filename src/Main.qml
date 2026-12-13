@@ -48,7 +48,9 @@ Window {
 
     visible: false // shown by main.cpp after the layer-shell role is set
     color: "transparent"
-    readonly property int tipRoom: Kirigami.Units.gridUnit * 2 // tooltip above the zoomed icon
+    // Transparent room above the zoomed icons: tooltips, and the window previews if enabled.
+    readonly property int tipRoom: Math.max(Kirigami.Units.gridUnit * 2,
+                                            config.previews ? previews.fullHeight + Kirigami.Units.smallSpacing : 0)
     height: tipRoom + gap + barHeight + Math.ceil(iconSize * (maxZoom - 1))
 
     // Auto-hide: the bar slides off the bottom edge and only a 1 px strip under it stays
@@ -77,14 +79,58 @@ Window {
 
     function syncRegions() {
         const bar = Qt.rect(bg.x, bg.y + dock.y, bg.width, bg.height);
-        const input = !revealed ? Qt.rect(bg.x, height - 1, bg.width, 1)
-                    : pointerIn ? Qt.rect(bg.x, tipRoom, bg.width, height - tipRoom) : bar;
-        komet.setRegions(input, bar);
+        const shown = previews.visible ? Qt.rect(previews.x, previews.y + dock.y, previews.width, previews.height) : Qt.rect(0, 0, 0, 0);
+        let input = !revealed ? Qt.rect(bg.x, height - 1, bg.width, 1)
+                  : pointerIn ? Qt.rect(bg.x, tipRoom, bg.width, height - tipRoom) : bar;
+        if (previews.visible) { // one rect covering the bar column and the previews
+            const left = Math.min(input.x, shown.x), top = Math.min(input.y, shown.y);
+            input = Qt.rect(left, top, Math.max(input.x + input.width, shown.x + shown.width) - left,
+                            Math.max(input.y + input.height, shown.y + shown.height) - top);
+        }
+        komet.setRegions(input, bar, shown);
+    }
+
+    // Window previews: after a short hover on a running app, then instantly while moving
+    // between running apps; they stay while the pointer is on them.
+    property Item previewTask: null // the delegate whose windows are shown
+    property Item previewCandidate: null
+    function hoverTask(task, on) {
+        if (on && config.previews && task.model.IsWindow === true) {
+            previewClose.stop();
+            previewCandidate = task;
+            if (previewTask) {
+                previewTask = task;
+            } else {
+                previewOpen.restart();
+            }
+        } else if (on) {
+            closePreviews();
+        } else if (task === previewCandidate) {
+            previewOpen.stop();
+            previewCandidate = null;
+            previewClose.restart();
+        }
+    }
+    function closePreviews() {
+        previewOpen.stop();
+        previewCandidate = null;
+        previewTask = null;
+    }
+    Timer {
+        id: previewOpen
+        interval: Kirigami.Units.toolTipDelay
+        onTriggered: root.previewTask = root.previewCandidate
+    }
+    Timer {
+        id: previewClose
+        interval: Kirigami.Units.longDuration
+        onTriggered: if (!previews.hovered && !root.previewCandidate) root.previewTask = null
     }
 
     HoverHandler {
         id: hover
-        onPointChanged: root.cursor = point.position.x - root.baseLeft
+        // Above the zoom band (on the previews or tooltips) the zoom stays where it was.
+        onPointChanged: if (point.position.y >= root.tipRoom) root.cursor = point.position.x - root.baseLeft
         onHoveredChanged: Qt.callLater(root.syncRegions)
     }
     onPointerInChanged: Qt.callLater(syncRegions)
@@ -133,6 +179,7 @@ Window {
         property int gap: 8
         property bool autoHide: false
         property bool currentDesktopOnly: false
+        property bool previews: true
     }
 
     // Launch bounce (see the task delegate): app id -> launch time, and one hop's shape.
@@ -350,9 +397,12 @@ Window {
                 // unzoomed coordinates is the target (the zoom keeps that point fixed, see layout.mjs).
                 // App name, Breeze-styled, drawn in the dock's own headroom: a Popup.Window
                 // tooltip is an xdg_popup that grabs the pointer, so the dock never sees it leave.
-                HoverHandler { id: iconHover }
+                HoverHandler {
+                    id: iconHover
+                    onHoveredChanged: root.hoverTask(task, hovered)
+                }
                 ToolTip {
-                    visible: iconHover.hovered && !drag.active && !menu.visible
+                    visible: iconHover.hovered && !drag.active && !menu.visible && root.previewTask !== task
                     delay: 0 // instant, like macOS
                     text: task.model.AppName || task.model.display || "" // app, not window title
                 }
@@ -371,12 +421,13 @@ Window {
                             tasksModel.move(task.index, to);
                         }
                     }
-                    onActiveChanged: if (!active) tasksModel.syncLaunchers() // persist pinned order
+                    onActiveChanged: active ? root.closePreviews() : tasksModel.syncLaunchers() // persist pinned order
                 }
 
                 TapHandler {
                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                     onTapped: (point, button) => {
+                        root.closePreviews();
                         if (button === Qt.RightButton) {
                             menu.task = task;
                             menu.popup(task, point.position.x, point.position.y); // Wayland: no global cursor pos
@@ -394,6 +445,21 @@ Window {
             }
         }
 
+        Previews {
+            id: previews
+            tasks: tasksModel
+            task: root.previewTask
+            visible: task !== null
+            maxWidth: root.width
+            x: task ? Math.max(Kirigami.Units.smallSpacing, Math.min(root.width - width - Kirigami.Units.smallSpacing,
+                                                                  Math.round(task.x + task.width / 2 - width / 2))) : 0
+            y: root.tipRoom - height // just above the zoom band
+            onActivated: root.closePreviews()
+            onHoveredChanged: hovered ? previewClose.stop() : previewClose.restart()
+            onVisibleChanged: Qt.callLater(root.syncRegions)
+            onXChanged: if (visible) Qt.callLater(root.syncRegions)
+            onWidthChanged: if (visible) Qt.callLater(root.syncRegions)
+        }
     }
 
     Menu {

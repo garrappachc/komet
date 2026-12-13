@@ -82,6 +82,7 @@ Window {
 EOF
 /usr/lib/qt6/bin/qml "$log/wallpaper.qml" >/dev/null 2>&1 &
 for app in dolphin konsole kcalc; do "$app" >/dev/null 2>&1 & done
+sleep 1; dolphin --new-window /usr/share/wallpapers >/dev/null 2>&1 & # a second window, for the previews
 "$komet" >"$log/komet.log" 2>&1 &
 sleep 5
 
@@ -110,6 +111,7 @@ input() { echo "$*" >&"${EI[1]}"; read -r -t 10 -u "${EI[0]}" reply; sleep 0.6; 
 
 input move 200 200;                     shot rest "$dock"
 input move $(( $(icon 3) - 10 )) $y;    shot zoom "$dock"   # on Kate, slightly left of centre
+input move "$(icon 1)" $y; sleep 1.2;   shot previews "$dock" # rest on Dolphin (running)
 input move "$(icon 1)" $y click right;  shot menu "$dock"
 input move 200 200 click left
 input move "$(icon 5)" $y click left    # launch Elisa (pinned, not running)
