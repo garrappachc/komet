@@ -95,14 +95,20 @@ input move 200 200;                   shot 9-pinned
 input move "$(icon 0)" $y click right; input move $(( $(icon 0) + 40 )) $((y - 85)) click left
 sleep 1;                              shot 10-settings
 input move 980 411 scroll up;          shot 11-icon-size-up # over the "Icon size" field; any SpinBox style
-input move 930 565 click left         # "Hide automatically"
-input move 200 200; sleep 1;          shot 12-hidden
+# Auto-hide through the config file plus a reload (which re-reads it): no clicks on a
+# settings window whose layout depends on fonts. (The reload closes that window.)
+ui=$XDG_CONFIG_HOME/komet/ui
+autohide() {
+    local conf=$XDG_CONFIG_HOME/komet/komet.conf
+    grep -q '^\[General\]' "$conf" 2>/dev/null || printf '[General]\n' >>"$conf"
+    sed -i '/^autoHide=/d; s/^\[General\]$/[General]\nautoHide='"$1"'/' "$conf"
+    touch "$ui/Main.qml"; sleep 2
+}
+input move 200 200; autohide true;    shot 12-hidden
 input move $((W / 2)) $((H - 1));     shot 13-revealed # pushed against the bottom edge
-input move 930 565 click left         # auto-hide off again, so the dock stays in the shots
-input move 200 200; sleep 1;          shot 14-before-edit
+input move 200 200; autohide false;   shot 14-before-edit
 
 # The agent loop: edit ui/, the dock reloads; a broken edit keeps the last good UI running.
-ui=$XDG_CONFIG_HOME/komet/ui
 sed -i 's/readonly property int padding: 8/readonly property int padding: 20/' "$ui/Main.qml"
 sleep 2;                              shot 15-reloaded
 cp "$ui/Main.qml" "$out/Main.qml.good"; echo '}' >>"$ui/Main.qml"
