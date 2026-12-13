@@ -66,6 +66,7 @@ input() { echo "$*" >&"${EI[1]}"; read -r -t 10 -u "${EI[0]}" reply; sleep 0.5; 
 shot 1-rest
 input move "$(icon 0)" $y;            shot 2-hover-first
 input move "$(icon $((n - 1)))" $y;   shot 3-hover-last
+sleep 1;                              shot 3-tooltip
 input move 200 200;                   shot 4-left
 input move "$(icon 0)" $y click right; shot 5-menu
 input move 200 200 click left;        shot 6-menu-closed
@@ -99,6 +100,8 @@ check "komet still running"             "kill -0 $komet_pid"
 check "no QML/JS errors in komet.log"   "! grep -qE 'qrc:|TypeError|ReferenceError|Unable to assign' '$out/komet.log'"
 check "hover zooms"                     "(( \$(diffpx 1-rest 2-hover-first) > 500 ))"
 check "zoom follows the pointer"        "(( \$(diffpx 2-hover-first 3-hover-last) > 500 ))"
+toppx() { magick compare -metric AE "$out/$1-dock.png[900x110+0+0]" "$out/$2-dock.png[900x110+0+0]" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1; }
+check "tooltip shows above the icon"    "(( \$(toppx 1-rest 3-tooltip) > 200 && \$(toppx 1-rest 4-left) < 100 ))"
 check "leaving restores rest"           "(( \$(diffpx 1-rest 4-left) < 100 ))"
 check "menu closes and dock rests"      "(( \$(diffpx 1-rest 6-menu-closed) < 100 ))"
 check "leaving after a click restores"  "(( \$(diffpx 1-rest 8-left-after-click) < 100 ))"

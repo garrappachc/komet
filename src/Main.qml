@@ -34,7 +34,8 @@ Window {
 
     visible: false // shown by main.cpp after the layer-shell role is set
     color: "transparent"
-    height: gap + barHeight + Math.ceil(iconSize * (maxZoom - 1))
+    readonly property int tipRoom: Kirigami.Units.gridUnit * 2 // tooltip above the zoomed icon
+    height: tipRoom + gap + barHeight + Math.ceil(iconSize * (maxZoom - 1))
 
     // Auto-hide: the bar slides off the bottom edge and only a 1 px strip under it stays
     // hoverable, so pushing the pointer against the screen edge brings it back.
@@ -63,7 +64,7 @@ Window {
     function syncRegions() {
         const bar = Qt.rect(bg.x, bg.y + dock.y, bg.width, bg.height);
         const input = !revealed ? Qt.rect(bg.x, height - 1, bg.width, 1)
-                    : hover.hovered ? Qt.rect(bg.x, 0, bg.width, height) : bar;
+                    : hover.hovered ? Qt.rect(bg.x, tipRoom, bg.width, height - tipRoom) : bar;
         komet.setRegions(input, bar);
     }
 
@@ -168,7 +169,8 @@ Window {
 
                 x: root.baseLeft + (root.row.xs[index] ?? 0)
                 width: root.slot * zoom
-                height: root.height - root.gap // reaches the top so zoomed icons stay clickable
+                y: root.tipRoom
+                height: root.height - root.tipRoom - root.gap // to the top of the zoom, so zoomed icons stay clickable
                 onXChanged: publishGeometry()
                 Component.onCompleted: Qt.callLater(publishGeometry)
 
@@ -224,7 +226,17 @@ Window {
 
                 // Drag to reorder: live, like the stock task manager. The slot under the pointer in
                 // unzoomed coordinates is the target (the zoom keeps that point fixed, see layout.mjs).
+                // App name, Breeze-styled, drawn in the dock's own headroom: a Popup.Window
+                // tooltip is an xdg_popup that grabs the pointer, so the dock never sees it leave.
+                HoverHandler { id: iconHover }
+                ToolTip {
+                    visible: iconHover.hovered && !drag.active && !menu.visible
+                    delay: 0 // instant, like macOS
+                    text: task.model.AppName || task.model.display || "" // app, not window title
+                }
+
                 DragHandler {
+                    id: drag
                     target: null
                     yAxis.enabled: false
                     onCentroidChanged: {
