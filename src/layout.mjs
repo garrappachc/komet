@@ -7,7 +7,12 @@
 // Each slot j grows by ext[j]. The row is shifted left by K, the part of the growth that
 // lies left of the cursor, so the point under the cursor stays put and the row grows
 // towards both sides in proportion (like macOS).
-export function layout(n, u, t, slot, maxZoom, radius) {
+//
+// gapAt/gapW: an unzoomed gap of gapW px before slot gapAt (the pinned | running separator).
+// u includes the gap; the zoom is computed as if it weren't there, then the gap is put back,
+// so the cursor point still stays put. gapX is the gap's left edge.
+export function layout(n, u, t, slot, maxZoom, radius, gapAt = n, gapW = 0) {
+    u -= Math.min(Math.max(u - gapAt * slot, 0), gapW);
     const scales = [], xs = [];
     let K = 0, E = 0;
     for (let j = 0; j < n; j++) {
@@ -20,9 +25,18 @@ export function layout(n, u, t, slot, maxZoom, radius) {
         E += e;
     }
     let x = -K;
+    let gapX = x;
     for (let j = 0; j < n; j++) {
+        if (j === gapAt) {
+            gapX = x;
+            x += gapW;
+        }
         xs.push(x);
         x += slot * scales[j];
     }
-    return { xs, scales, left: -K, width: n * slot + E };
+    if (gapAt >= n) {
+        gapX = x;
+        x += gapW;
+    }
+    return { xs, scales, left: -K, width: x + K, gapX };
 }

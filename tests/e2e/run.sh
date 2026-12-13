@@ -72,12 +72,17 @@ input move "$(icon 0)" $y click right; shot 5-menu
 input move 200 200 click left;        shot 6-menu-closed
 input move "$(icon 0)" $y click left; shot 7-click-first
 input move 200 200;                   shot 8-left-after-click
-input move "$(icon 0)" $y press left; input move $(( $(icon 0) + 15 )) $y; input move "$(icon 1)" $y
+input move "$(icon 0)" $y; input press left # hover first, like a hand would
+input move $(( $(icon 0) + 15 )) $y; input move "$(icon 1)" $y
 input release left; input move 200 200; shot 9-dragged
 # A second window turns the (now second) icon into a group; clicking it must activate it.
 "${apps[0]}" >/dev/null 2>&1 & sleep 2
 input move "$(icon 0)" $y click left; input move 200 200; shot 9-other-active
 input move "$(icon 1)" $y click left; input move 200 200; shot 9-group-active
+# Pin the first icon ("Pin to Dock" is the 2nd item of the menu above the click): a
+# separator now splits it from the running-only app, pushing that one right.
+input move "$(icon 0)" $y click right; input move $(( $(icon 0) + 10 )) $((y - 150)) click left
+input move 200 200;                   shot 9-pinned
 # "Configure Dock…" is the last menu item; the menu flips up, so it sits just above the click.
 input move "$(icon 0)" $y click right; input move $(( $(icon 0) + 40 )) $((y - 85)) click left
 sleep 1;                              shot 10-settings
@@ -111,6 +116,7 @@ check "menu closes and dock rests"      "(( \$(diffpx 1-rest 6-menu-closed) < 10
 check "leaving after a click restores"  "(( \$(diffpx 1-rest 8-left-after-click) < 100 ))"
 check "drag reorders, mirrors rest"     "(( \$(diffpx 9-dragged 1-rest) > 500 && \$(diffpx 9-dragged 1-rest-swapped) < 100 ))"
 check "clicking a group raises it"      "(( \$(magick compare -metric AE '$out/9-other-active.png' '$out/9-group-active.png' null: 2>&1 | cut -d' ' -f1 | cut -d. -f1) > 10000 ))"
+check "pinning adds a separator"        "(( \$(diffpx 9-group-active 9-pinned) > 500 ))"
 check "settings window opens"           "(( \$(magick compare -metric AE '$out/9-dragged.png' '$out/10-settings.png' null: 2>&1 | cut -d' ' -f1 | cut -d. -f1) > 10000 ))"
 check "icon size applies live"          "(( \$(diffpx 10-settings 11-icon-size-up) > 500 ))"
 check "auto-hide slides the dock away"   "(( \$(diffpx 11-icon-size-up 12-hidden) > 500 && \$(diffpx 12-hidden 13-revealed) > 500 ))"

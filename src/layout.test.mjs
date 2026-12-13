@@ -28,4 +28,18 @@ for (let u = 1; u < n * slot; u += 0.5) {
     const a = layout(n, u - 0.01, 1, slot, Z, R), b = layout(n, u, 1, slot, Z, R);
     assert.ok(Math.abs(a.left - b.left) < 0.1 && Math.abs(a.width - b.width) < 0.1);
 }
+// A gap before slot 3: same zoom as without it, slots past it shifted by the gap, and the
+// cursor point still fixed (also inside the gap).
+const G = 30;
+for (let u = 0; u <= n * slot + G; u += 5) {
+    l = layout(n, u, 1, slot, Z, R, 3, G);
+    const v = u - Math.min(Math.max(u - 3 * slot, 0), G), plain = layout(n, v, 1, slot, Z, R);
+    plain.xs.forEach((x, j) => close(l.xs[j], x + (j >= 3 ? G : 0)));
+    close(l.width, plain.width + G);
+    close(l.gapX, plain.xs[3]);
+    if (u > 3 * slot + G) {
+        const j = Math.min(Math.floor(v / slot), n - 1);
+        close(l.xs[j] + (v - j * slot) * l.scales[j], u);
+    }
+}
 console.log("ok");

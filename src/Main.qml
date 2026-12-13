@@ -23,14 +23,23 @@ Window {
     readonly property int slot: iconSize + spacing
     readonly property int barHeight: iconSize + 2 * padding
     LayerShell.Window.exclusionZone: config.autoHide ? 0 : gap + barHeight // role itself is set up in main.cpp
-    readonly property real baseLeft: Math.round((width - repeater.count * slot) / 2) // whole pixels keep icons sharp
+    // Pinned apps come first (separateLaunchers), so one gap splits pinned | running.
+    readonly property int pinnedCount: {
+        let c = 0;
+        for (let i = 0; i < repeater.count; i++) {
+            c += repeater.itemAt(i)?.pinned ? 1 : 0;
+        }
+        return c;
+    }
+    readonly property int sepW: pinnedCount > 0 && pinnedCount < repeater.count ? Math.round(slot / 2) : 0
+    readonly property real baseLeft: Math.round((width - repeater.count * slot - sepW) / 2) // whole pixels keep icons sharp
 
     property real cursor: 0 // in unzoomed coordinates, see layout.mjs
     property real hoverT: hover.hovered ? 1 : 0
     Behavior on hoverT {
         NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic }
     }
-    readonly property var row: Layout.layout(repeater.count, cursor, hoverT, slot, maxZoom, zoomRadius)
+    readonly property var row: Layout.layout(repeater.count, cursor, hoverT, slot, maxZoom, zoomRadius, pinnedCount, sepW)
 
     visible: false // shown by main.cpp after the layer-shell role is set
     color: "transparent"
@@ -87,7 +96,7 @@ Window {
         groupInline: false
         sortMode: TaskManager.TasksModel.SortManual
         launchInPlace: true
-        separateLaunchers: false
+        separateLaunchers: true // pinned first; move() keeps them apart
         hideActivatedLaunchers: true
     }
 
@@ -146,6 +155,16 @@ Window {
             onWidthChanged: Qt.callLater(root.syncRegions)
         }
 
+        Rectangle { // pinned | running separator
+            visible: root.sepW > 0
+            x: Math.round(root.baseLeft + root.row.gapX + root.sepW / 2)
+            width: 1
+            height: Math.round(root.iconSize * 0.75)
+            y: Math.round(bg.y + (bg.height - height) / 2)
+            color: plasmaTheme.palette.windowText
+            opacity: 0.4
+        }
+
         Repeater {
             id: repeater
             model: tasksModel
@@ -155,6 +174,7 @@ Window {
                 required property int index
                 required property var model
                 readonly property real zoom: root.row.scales[index] ?? 1
+                readonly property bool pinned: model.IsLauncher === true || model.HasLauncher === true
 
                 function modelIndex() {
                     return tasksModel.makeModelIndex(index);
@@ -261,7 +281,8 @@ Window {
                         if (!active) {
                             return;
                         }
-                        const to = Math.floor((centroid.scenePosition.x - root.baseLeft) / root.slot);
+                        const u = centroid.scenePosition.x - root.baseLeft;
+                        const to = Math.floor((u - Math.min(Math.max(u - root.pinnedCount * root.slot, 0), root.sepW)) / root.slot);
                         if (to !== task.index && to >= 0 && to < repeater.count) {
                             tasksModel.move(task.index, to);
                         }

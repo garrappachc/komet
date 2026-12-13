@@ -1,6 +1,6 @@
 # komet
 
-A minimal dock for KDE Plasma 6 (Wayland): an app list with running dots and parabolic zoom.
+A minimal dock for KDE Plasma 6 (Wayland): pinned apps | running apps, with running dots and parabolic zoom.
 
 Uses the same parts as plasmashell, so it looks and behaves like Plasma:
 
@@ -33,7 +33,7 @@ Start on login: System Settings → Autostart → Add Application → Komet.
 - Left click: launch / activate / minimize if already active
 - Middle click: new instance
 - Hover: app name tooltip
-- Drag: reorder
+- Drag: reorder (within pinned or within running apps)
 - Auto-hide on: push the pointer against the bottom edge under the dock to bring it back
 - Right click: New Window, Pin/Unpin, Close, Configure Dock…
 
