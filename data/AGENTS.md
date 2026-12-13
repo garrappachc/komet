@@ -29,15 +29,27 @@ the shipped dock is special: it is built from the same parts you have.
 
 ## Changing things safely
 
-1. Edit files in `ui/`. Every save reloads the dock (after 300 ms).
+1. Edit files in `ui/`. Every save reloads the dock (after 300 ms). For a
+   change across several files, work on a draft copy and copy it into `ui/`
+   in one command, so the dock never loads it half-applied.
 2. If the new UI fails to load, **the last good one keeps running** and
    `ui.error` says why. Check for it after every edit:
    `cat ~/.config/komet/ui.error 2>/dev/null || echo loaded`.
-3. A UI can load and still be broken at run time: read `ui.log`.
+3. A UI can load and still be broken at run time: read `ui.log`. Your own
+   `console.log` goes to journald, not there; to see it, run the check with
+   `QT_FORCE_STDERR_LOGGING=1 komet --check ...`.
 4. Before calling something done:
-   - `komet --check` loads `ui/` once offscreen (throwaway settings) and prints
-     `ok` or the errors (exit code 1). `komet --check <dir>` checks another
-     folder, e.g. a draft before you copy it into `ui/`.
+   - `komet --check` loads `ui/` once offscreen and prints `ok` or the errors
+     (exit code 1), including exceptions in the first 1.5 s of running.
+     `komet --check <dir>` checks another folder, e.g. a draft before you
+     copy it into `ui/`. It works on a copy of the settings, so it never
+     changes them.
+   - `komet --check [dir] --shot /tmp/check.png` also saves a picture of that
+     offscreen dock: the person's pins and settings, auto-hide off, no windows
+     open (so no running dots or unpinned apps), not hovered. The best way to
+     see a change, and the only one while the real dock is hidden.
+   - Neither check can click, hover or drag. Say what you could not try, so
+     the person tries it on the live dock.
    - `qmllint` (`/usr/lib/qt6/bin/qmllint`) catches typos statically; expect
      some noise about context properties (`komet`, `plasmaTheme`).
    - `komet --shot /tmp/dock.png` saves what the running dock draws, then look
@@ -64,6 +76,17 @@ no keyboard) on the primary screen, then shows it. Its height is yours.
   rect is ignored.
 - `plasmaTheme`: the Plasma theme (`Plasma::Theme`): `plasmaTheme.palette`
   and the rest of its properties.
+- `komet.exec(argv, callback)`: runs a program (no shell; use
+  `["sh", "-c", "..."]` if you need one) and calls
+  `callback(exitCode, stdout, stderr)` when it ends. A program that can't
+  start gives exit code -1 and the reason in stderr. Pending callbacks are
+  dropped when the UI reloads.
+- `komet.startDetached(argv)`: starts an app that outlives the dock; `true`
+  if it started.
+- `komet.readFile(path)`: a whole text file, `undefined` if unreadable. `~/`
+  is the home folder. For folders, use `Qt.labs.folderlistmodel`.
+- D-Bus goes through `exec`: `qdbus6 <service> <path> <method> [args]`, or
+  `busctl --user --json=short call ...` for typed calls and JSON output.
 - `LayerShell.Window.exclusionZone` (`import org.kde.layershell`): space the
   dock reserves at the screen edge; 0 lets windows go under it.
 
@@ -85,8 +108,10 @@ no keyboard) on the primary screen, then shows it. Its height is yours.
 - `Qt.openUrlExternally(url)`: open a file, folder or `trash:/` in its app.
 - Other modules: `ls /usr/lib/qt6/qml/`, and read their `.qmltypes`.
 
-There is no API yet to run programs, call D-Bus or read arbitrary files from
-QML. If a request needs one, say so rather than faking it.
+Poll with a `Timer` for things that don't notify (a `Timer` around `exec` or
+`readFile` every few seconds is fine; every frame is not). Anything that needs
+more from the host (new Wayland protocols, KWin interfaces, signals from
+D-Bus) is a change to komet itself: say so rather than faking it.
 
 ## Hard-won rules
 
@@ -100,3 +125,10 @@ QML. If a request needs one, say so rather than faking it.
   (zoom, drop targets), or the zoom feeds back into itself and jitters.
 - Every pixel of the surface that should not take clicks must be outside the
   `input` rect; the surface spans the whole screen width.
+- Drag-and-drop only reaches the surface inside the `input` rect too. With
+  auto-hide on, a hidden dock has just its 1 px strip at the bottom edge: a
+  drop target must count a drag over that strip as hovering, so the dock
+  comes up for it.
+- `ui/` may hold more than QML: tests or notes next to the code are fine
+  (e.g. a `node` test for `layout.mjs`); only `.qml` and `.mjs` files that
+  `Main.qml` uses are loaded.

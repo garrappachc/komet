@@ -15,6 +15,8 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QGuiApplication>
+#include <QIcon>
+#include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
@@ -57,14 +59,19 @@ static void copyBuiltin(const QString &to)
     }
 }
 
-// The bits QML can't do: input mask (so the transparent zoom headroom is click-through)
-// and KWin blur/contrast behind the panel SVG, using the Plasma theme's own settings.
+// `komet` in QML: what QML can't do. One per loaded UI (parented to its engine), so a reload
+// drops pending callbacks with the engine they belong to.
+// - input mask (so the transparent zoom headroom is click-through) and KWin blur/contrast
+//   behind the panel SVG, using the Plasma theme's own settings;
+// - small system primitives for agent-written widgets: run programs, read files.
 class Komet : public QObject
 {
     Q_OBJECT
 public:
-    explicit Komet(Plasma::Theme *theme)
-        : m_theme(theme)
+    Komet(Plasma::Theme *theme, QQmlEngine *engine)
+        : QObject(engine)
+        , m_theme(theme)
+        , m_engine(engine)
     {
         // Same SVG the QML draws; resolves to the current Plasma theme.
         m_frame.setImagePath(QStringLiteral("widgets/panel-background"));
@@ -78,6 +85,44 @@ public:
         m_input = input.toAlignedRect();
         m_background = background.toAlignedRect();
         apply();
+    }
+
+    // Runs argv[0] with the rest as arguments (no shell); callback(exitCode, stdout, stderr).
+    // A program that can't start reports exitCode -1 and the reason in stderr.
+    Q_INVOKABLE void exec(const QStringList &argv, const QJSValue &callback = QJSValue())
+    {
+        auto *p = new QProcess(this); // dies with this UI, callback included
+        connect(p, &QProcess::finished, this, [this, p, callback](int code, QProcess::ExitStatus status) {
+            call(callback, {status == QProcess::NormalExit ? code : -1, QString::fromUtf8(p->readAllStandardOutput()), QString::fromUtf8(p->readAllStandardError())});
+            p->deleteLater();
+        });
+        connect(p, &QProcess::errorOccurred, this, [this, p, callback](QProcess::ProcessError e) {
+            if (e == QProcess::FailedToStart) {
+                call(callback, {-1, QString(), p->errorString()});
+                p->deleteLater();
+            }
+        });
+        if (argv.isEmpty()) {
+            call(callback, {-1, QString(), QStringLiteral("exec: empty argv")});
+            return;
+        }
+        p->start(argv.first(), argv.mid(1));
+    }
+
+    // Starts a program that outlives the dock (an app, a file manager).
+    Q_INVOKABLE bool startDetached(const QStringList &argv)
+    {
+        return !argv.isEmpty() && QProcess::startDetached(argv.first(), argv.mid(1));
+    }
+
+    // A whole text file, or null if it can't be read. "~/" means the home folder.
+    Q_INVOKABLE QVariant readFile(QString path) const
+    {
+        if (path.startsWith(QStringLiteral("~/"))) {
+            path.replace(0, 1, QDir::homePath());
+        }
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? QVariant(QString::fromUtf8(f.readAll())) : QVariant();
     }
 
     // Also called after the surface is recreated (moving screens unmaps/remaps it).
@@ -101,16 +146,33 @@ public:
     }
 
 private:
+    void call(const QJSValue &callback, const QJSValueList &args)
+    {
+        if (!callback.isCallable()) {
+            return;
+        }
+        const QJSValue r = callback.call(args);
+        if (r.isError()) { // an exception in the callback: report it like any QML error
+            QQmlError e;
+            e.setUrl(QUrl(r.property(QStringLiteral("fileName")).toString()));
+            e.setLine(r.property(QStringLiteral("lineNumber")).toInt());
+            e.setDescription(r.toString());
+            Q_EMIT m_engine->warnings({e});
+        }
+    }
+
     Plasma::Theme *m_theme;
+    QQmlEngine *m_engine;
     KSvg::FrameSvg m_frame;
     QRegion m_input;
     QRect m_background;
 };
 
 // Loads a UI folder into its own engine; problems end up in `errors`.
-static std::unique_ptr<QQmlApplicationEngine> loadUi(const QString &dir, Komet *komet, Plasma::Theme *theme, QStringList *errors)
+static std::unique_ptr<QQmlApplicationEngine> loadUi(const QString &dir, Plasma::Theme *theme, QStringList *errors)
 {
     auto engine = std::make_unique<QQmlApplicationEngine>();
+    auto *komet = new Komet(theme, engine.get());
     QObject::connect(engine.get(), &QQmlEngine::warnings, engine.get(), [errors](const QList<QQmlError> &list) {
         for (const QQmlError &e : list) {
             errors->append(e.toString());
@@ -137,7 +199,6 @@ class Host : public QObject
 public:
     Host(Plasma::Theme *theme, bool safe)
         : m_theme(theme)
-        , m_komet(theme)
         , m_safe(safe)
     {
         m_debounce.setSingleShot(true);
@@ -214,7 +275,7 @@ public Q_SLOTS:
 private:
     bool swap(QStringList &errors, const QString &dir)
     {
-        auto engine = loadUi(dir, &m_komet, m_theme, &errors);
+        auto engine = loadUi(dir, m_theme, &errors);
         if (!engine) {
             return false;
         }
@@ -238,7 +299,8 @@ private:
 
         std::swap(m_engine, engine);
         m_window = window;
-        m_komet.window = window;
+        m_komet = m_engine->rootContext()->contextProperty(QStringLiteral("komet")).value<Komet *>();
+        m_komet->window = window;
         place();
         engine.reset(); // the old UI goes once the new one is up
         return true;
@@ -266,7 +328,7 @@ private:
         m_window->setScreen(target);
         ls->setScreen(target);
         m_window->show();
-        m_komet.apply();
+        m_komet->apply();
     }
 
     void report(const QString &text)
@@ -283,7 +345,7 @@ private:
     }
 
     Plasma::Theme *m_theme;
-    Komet m_komet;
+    Komet *m_komet = nullptr;
     bool m_safe;
     KScreen::ConfigPtr m_screens;
     bool m_screensKnown = false;
@@ -293,19 +355,33 @@ private:
     QTimer m_debounce;
 };
 
-// komet --check [dir]: load a UI folder once, offscreen, with throwaway settings.
-static int check(const QString &dir)
+// komet --check [dir] [--shot file.png]: load a UI folder once, offscreen, on a copy of the
+// settings (pins included, auto-hide off so a picture shows the bar).
+static int check(const QString &dir, const QString &shot)
 {
     QTemporaryDir settings;
+    QDir().mkpath(settings.path() + QStringLiteral("/komet"));
+    QFile::copy(home() + QStringLiteral("komet.conf"), settings.path() + QStringLiteral("/komet/komet.conf"));
+    QSettings(settings.path() + QStringLiteral("/komet/komet.conf"), QSettings::IniFormat).setValue(QStringLiteral("autoHide"), false);
     QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, settings.path());
+
+    // Offscreen has no KDE platform theme, so take the icon theme from Plasma's config.
+    const QString kdeglobals = QStandardPaths::locate(QStandardPaths::GenericConfigLocation, QStringLiteral("kdeglobals"));
+    QIcon::setThemeSearchPaths(QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, QStringLiteral("icons"), QStandardPaths::LocateDirectory));
+    QIcon::setThemeName(QSettings(kdeglobals, QSettings::IniFormat).value(QStringLiteral("Icons/Theme"), QStringLiteral("breeze")).toString());
+
     Plasma::Theme theme;
-    Komet komet(&theme);
     QStringList errors;
-    auto engine = loadUi(QDir(dir).absolutePath() + u'/', &komet, &theme, &errors);
+    auto engine = loadUi(QDir(dir).absolutePath() + u'/', &theme, &errors);
     if (engine) {
-        qobject_cast<QQuickWindow *>(engine->rootObjects().value(0))->show();
+        auto *window = qobject_cast<QQuickWindow *>(engine->rootObjects().value(0));
+        window->setWidth(1600); // the layer shell would make it screen-wide
+        window->show();
         QTimer::singleShot(1500, qApp, &QCoreApplication::quit); // let bindings and timers run
         qApp->exec();
+        if (!shot.isEmpty() && !window->grabWindow().save(shot)) {
+            errors.append(QStringLiteral("--shot: could not save ") + shot);
+        }
     }
     for (const QString &e : std::as_const(errors)) {
         std::fprintf(stderr, "%s\n", qPrintable(e));
@@ -316,7 +392,9 @@ static int check(const QString &dir)
 
 static const char usage[] =
     "Usage: komet [--safe]            run the dock (replaces a running one)\n"
-    "       komet --check [dir]       load a UI folder offscreen and report errors (default ~/.config/komet/ui)\n"
+    "       komet --check [dir] [--shot file.png]\n"
+    "                                 load a UI folder offscreen (default ~/.config/komet/ui), report errors,\n"
+    "                                 optionally save a picture of it (your pins, auto-hide off, no windows)\n"
     "       komet --shot [file.png]   save what the running dock draws (default komet-shot.png)\n"
     "Files and how to change the dock: ~/.config/komet/AGENTS.md\n";
 
@@ -330,6 +408,7 @@ int main(int argc, char **argv)
     }
     if (cmd == u"--check") {
         qputenv("QT_QPA_PLATFORM", "offscreen");
+        qputenv("QT_QUICK_BACKEND", "software"); // so --shot can read the frame back
     }
 
     QGuiApplication app(argc, argv);
@@ -338,7 +417,10 @@ int main(int argc, char **argv)
     app.setDesktopFileName(QStringLiteral("komet"));
 
     if (cmd == u"--check") {
-        return check(arg.isEmpty() ? home() + QStringLiteral("ui") : arg);
+        QStringList rest = app.arguments().mid(2);
+        const QString dir = !rest.isEmpty() && !rest.first().startsWith(u'-') ? rest.takeFirst() : home() + QStringLiteral("ui");
+        const QString shot = rest.size() == 2 && rest.first() == u"--shot" ? QFileInfo(rest.last()).absoluteFilePath() : QString();
+        return check(dir, shot);
     }
     auto bus = QDBusConnection::sessionBus();
     const QString service = QStringLiteral("org.kde.komet");
