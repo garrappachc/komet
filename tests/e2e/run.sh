@@ -86,7 +86,7 @@ input move 200 200;                   shot 9-pinned
 # "Configure Dock…" is the last menu item; the menu flips up, so it sits just above the click.
 input move "$(icon 0)" $y click right; input move $(( $(icon 0) + 40 )) $((y - 85)) click left
 sleep 1;                              shot 10-settings
-input move 1006 424 click left;       shot 11-icon-size-up # "+" of "Icon size" (fixed layout)
+input move 980 424 scroll up;          shot 11-icon-size-up # over the "Icon size" field; any SpinBox style
 input move 930 578 click left         # "Hide automatically"
 input move 200 200; sleep 1;          shot 12-hidden
 input move $((W / 2)) $((H - 1));     shot 13-revealed # pushed against the bottom edge

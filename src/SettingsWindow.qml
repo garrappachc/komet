@@ -21,6 +21,7 @@ QQC2.ApplicationWindow {
         anchors.margins: Kirigami.Units.largeSpacing
 
         QQC2.SpinBox {
+            wheelEnabled: true
             Kirigami.FormData.label: "Icon size:"
             from: 24
             to: 128
@@ -31,6 +32,7 @@ QQC2.ApplicationWindow {
         }
 
         QQC2.SpinBox {
+            wheelEnabled: true
             Kirigami.FormData.label: "Icon spacing:"
             from: 0
             to: 32
@@ -57,6 +59,7 @@ QQC2.ApplicationWindow {
         }
 
         QQC2.SpinBox {
+            wheelEnabled: true
             Kirigami.FormData.label: "Magnification reach:"
             enabled: win.config.maxZoom > 1
             from: 1
@@ -67,6 +70,7 @@ QQC2.ApplicationWindow {
         }
 
         QQC2.SpinBox {
+            wheelEnabled: true
             Kirigami.FormData.label: "Distance from screen edge:"
             from: 0
             to: 64

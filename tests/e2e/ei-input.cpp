@@ -1,5 +1,6 @@
 // Injects real pointer input into the KWin on the current session bus via libei.
-// Usage: ei-input move X Y | click|press|release left|right|middle | sleep MS ...   (logical px)
+// Usage: ei-input move X Y | click|press|release left|right|middle | scroll up|down | sleep MS ...
+//        (logical px)
 //        ei-input < commands     (one long-lived device; same commands, one or more per line;
 //                                  prints "ready" once set up and "done" after each line)
 // Keep one process for a whole scenario: each connection adds and removes a pointer device,
@@ -16,7 +17,7 @@
 #include <poll.h>
 #include <unistd.h>
 
-static ei_device *pointer = nullptr, *buttons = nullptr;
+static ei_device *pointer = nullptr, *buttons = nullptr, *wheel = nullptr;
 
 static void pump(ei *ei, int timeoutMs)
 {
@@ -26,13 +27,19 @@ static void pump(ei *ei, int timeoutMs)
     while (ei_event *ev = ei_get_event(ei)) {
         switch (ei_event_get_type(ev)) {
         case EI_EVENT_SEAT_ADDED:
-            ei_seat_bind_capabilities(ei_event_get_seat(ev), EI_DEVICE_CAP_POINTER_ABSOLUTE, EI_DEVICE_CAP_BUTTON, nullptr);
+            ei_seat_bind_capabilities(ei_event_get_seat(ev), EI_DEVICE_CAP_POINTER_ABSOLUTE, EI_DEVICE_CAP_BUTTON, EI_DEVICE_CAP_SCROLL, nullptr);
             break;
         case EI_EVENT_DEVICE_RESUMED: {
             ei_device *d = ei_event_get_device(ev);
             if (ei_device_has_capability(d, EI_DEVICE_CAP_POINTER_ABSOLUTE) && !pointer) {
                 pointer = ei_device_ref(d);
                 ei_device_start_emulating(pointer, 1);
+            }
+            if (ei_device_has_capability(d, EI_DEVICE_CAP_SCROLL) && !wheel) {
+                wheel = ei_device_ref(d);
+                if (wheel != pointer) {
+                    ei_device_start_emulating(wheel, 1);
+                }
             }
             if (ei_device_has_capability(d, EI_DEVICE_CAP_BUTTON) && !buttons) {
                 buttons = ei_device_ref(d);
@@ -92,6 +99,9 @@ int main(int argc, char **argv)
                     ei_device_frame(buttons, ei_now(ei));
                     pump(ei, 30);
                 }
+            } else if (cmd == "scroll" && i + 1 < args.size() && wheel) {
+                ei_device_scroll_discrete(wheel, 0, args[++i] == "up" ? -120 : 120); // one notch
+                ei_device_frame(wheel, ei_now(ei));
             } else if (cmd == "sleep" && i + 1 < args.size()) {
                 QThread::msleep(args[++i].toInt());
             } else {
