@@ -3,8 +3,8 @@
 A minimal dock for KDE Plasma 6 (Wayland): pinned apps | running apps, with running dots and parabolic zoom.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/zoom-dark.png">
-  <img src="docs/gallery/zoom-light.png" alt="Komet magnifying the icon under the pointer, with a tooltip">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/demo-dark.gif">
+  <img src="docs/gallery/demo-light.gif" alt="Sweeping the pointer along Komet: icons magnify with tooltips, then System Settings bounces while it starts">
 </picture>
 
 ## Gallery
@@ -36,7 +36,7 @@ Right click for the usual actions; an app bounces while it starts.
   <img src="docs/gallery/settings-light.png" alt="The Configure Komet window">
 </picture>
 
-Everything applies live. Regenerate these with `docs/gallery.sh light` and `docs/gallery.sh dark`
+Everything applies live. Regenerate these (and the clip at the top, also as `.mp4`) with `docs/gallery.sh light` and `docs/gallery.sh dark`
 (a private nested KWin with a throwaway home, so nothing on your desktop is touched).
 
 ## How it works

@@ -5,13 +5,14 @@
 #
 # Usage: docs/gallery.sh [light|dark]     (after: cmake --build build && cmake --install build)
 # Writes docs/gallery/<scene>-<theme>.png
-set -euo pipefail
+set -Eeuo pipefail # -E: the ERR trap below also reports failures inside functions
 
 if [[ -z "${KOMET_GALLERY_INNER:-}" ]]; then
     # A throwaway home for everything: this script, the session bus and whatever the bus
     # starts (kactivitymanagerd, portals, D-Bus-activated apps). Separate statements: in one
     # `export`, $HOME would still expand to the real home.
     export KOMET=${KOMET:-$HOME/.local/bin/komet}
+    export LANG=en_US.UTF-8 LANGUAGE=en_US:en LC_ALL=en_US.UTF-8 # app names in English
     # Read-only lookups (komet's icon from a ~/.local install) still see the real data dir.
     export XDG_DATA_DIRS=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:$HOME/.local/share
     export HOME=$(mktemp -d)
@@ -124,6 +125,29 @@ done
 pgrep -x elisa >/dev/null && echo "elisa started; best bounce frame differs by $best px" || echo "elisa did not start"
 sleep 3
 minimize # Elisa too
+
+# Demo clip: sweep along the dock, then launch System Settings (pinned, not running; slow
+# enough to start that it bounces a few times). New windows are minimised as they appear,
+# so the app doesn't cover the clip.
+printf 'workspace.windowAdded.connect(w => { if (w.normalWindow) w.minimized = true; });\n' >"$log/autominimize.js"
+id=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$log/autominimize.js" autominimize)
+qdbus6 org.kde.KWin "/Scripting/Script$id" org.kde.kwin.Script.run >/dev/null
+input move 200 200
+area=(840 200 $((W / 2 - 420)) $((H - 200))) # w h x y
+timeout 60 python3 "$root/docs/capture.py" "${area[2]}" "${area[3]}" "${area[0]}" "${area[1]}" 7.5 "$log/demo" >"$log/capture.log" 2>&1 &
+capture=$!
+sleep 0.5
+sweep="move $(( $(icon 0) - 60 )) $((H - 1))"
+for ((px = $(icon 0) - 60; px <= $(icon 7) + 40; px += 10)); do sweep+=" move $px $y sleep 20"; done
+for ((px = $(icon 7) + 40; px >= $(icon 4); px -= 10)); do sweep+=" move $px $y sleep 20"; done
+input $sweep sleep 300 click left sleep 150 move $(icon 4) $((H - 300))
+wait $capture
+ffmpeg -v error -y -f concat -i "$log/demo/frames.txt" -vf "fps=30,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" "$out/demo-$theme.gif"
+ffmpeg -v error -y -f concat -i "$log/demo/frames.txt" -vf "fps=30,format=yuv420p" -c:v libx264 -crf 18 -movflags +faststart "$out/demo-$theme.mp4"
+echo "demo: $(cat "$log/capture.log")"
+
 input move "$(icon 0)" $y click right; input move $(( $(icon 0) + 40 )) $((y - 85)) click left
 sleep 1.5;                              shot settings "760x560+580+260"
+
+
 echo "gallery ($theme): $out"
