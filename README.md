@@ -70,6 +70,10 @@ touches your desktop) with two apps, drives a real pointer through KWin's EIS in
 (`build/ei-input`, libei), takes screenshots with Spectacle and checks hover zoom, zoom
 tracking, tooltips, leaving, the context menu, clicks, drag-to-reorder, the settings window, auto-hide, and the agent loop (edit, reload, broken edit, `--check`, `--shot`). Screenshots and logs end up in `build/e2e/`.
 
+CI (`.github/workflows/ci.yml`) builds komet, runs the layout test and `komet --check`, and runs
+this same end-to-end test in an Arch container on a virtual GPU (`vgem`; Mesa renders in
+software). Its screenshots are uploaded as the `e2e` artifact.
+
 ## Not (yet) included
 
 Dodge-windows hiding, multi-monitor (shows on the primary screen),
