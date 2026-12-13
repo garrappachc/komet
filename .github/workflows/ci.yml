@@ -21,3 +21,27 @@ jobs:
         run: node src/layout.test.mjs
       - name: Shipped UI loads (komet --check, offscreen)
         run: HOME=$(mktemp -d) build/komet --check src
+
+
+  e2e:
+    # The real thing: installed komet in a headless nested KWin, driven by libei, checked
+    # by screenshots (tests/e2e/run.sh). KWin needs a DRM render node and runners have no
+    # GPU, so the host loads vgem (a virtual one; Mesa renders in software) and the Arch
+    # container gets /dev/dri.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Virtual GPU
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+          sudo modprobe vgem
+          ls -l /dev/dri
+      - name: End-to-end test (Arch container)
+        run: docker run --rm --device /dev/dri -v "$PWD:/src" -w /src archlinux:latest tests/e2e/ci.sh
+      - name: Screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e
+          path: build/e2e
