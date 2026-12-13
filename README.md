@@ -42,6 +42,23 @@ auto-hide, current-desktop-only) applies changes live. Pins and settings live in
 `~/.config/komet/komet.conf`. The zoom math is in `src/layout.mjs`; check it with
 `node src/layout.test.mjs`.
 
+## Changing the dock (agents welcome)
+
+The whole UI is plain QML in `~/.config/komet/ui/`, copied there on first start and
+reloaded on every save; nothing needs rebuilding. Tell your agent what you want and point it
+at `~/.config/komet/AGENTS.md` (rewritten on every start): the files, the host API, how to
+check a change and how to get back.
+
+```sh
+komet --check [dir]      # load a UI folder offscreen, print ok or the errors
+komet --shot file.png    # save what the running dock draws
+komet --safe             # run the built-in UI, ignore ui/
+komet                    # (re)start: replaces a running dock
+```
+
+A broken edit leaves the last good UI running and says why in `~/.config/komet/ui.error`;
+run-time warnings go to `ui.log`. `default/` holds this version's shipped UI for diffs.
+
 ## End-to-end test
 
 ```sh
@@ -51,7 +68,7 @@ cmake --build build && cmake --install build && tests/e2e/run.sh
 Runs the installed dock in a private headless KWin (own D-Bus session, fresh config, so it never
 touches your desktop) with two apps, drives a real pointer through KWin's EIS interface
 (`build/ei-input`, libei), takes screenshots with Spectacle and checks hover zoom, zoom
-tracking, tooltips, leaving, the context menu, clicks, drag-to-reorder, the settings window and auto-hide. Screenshots and logs end up in `build/e2e/`.
+tracking, tooltips, leaving, the context menu, clicks, drag-to-reorder, the settings window, auto-hide, and the agent loop (edit, reload, broken edit, `--check`, `--shot`). Screenshots and logs end up in `build/e2e/`.
 
 ## Not (yet) included
 

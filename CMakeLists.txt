@@ -16,7 +16,8 @@ qt_standard_project_setup(REQUIRES 6.8)
 
 qt_add_executable(komet src/main.cpp)
 qt_add_qml_module(komet URI Komet NO_IMPORT_SCAN QML_FILES src/Main.qml src/SettingsWindow.qml src/layout.mjs)
-target_link_libraries(komet PRIVATE Qt6::Quick KF6::WindowSystem LayerShellQt::Interface Plasma::Plasma KF6::Screen KF6::Svg)
+qt_add_resources(komet agents PREFIX / BASE data FILES data/AGENTS.md) # written to ~/.config/komet on start
+target_link_libraries(komet PRIVATE Qt6::Quick Qt6::DBus KF6::WindowSystem LayerShellQt::Interface Plasma::Plasma KF6::Screen KF6::Svg)
 
 # e2e input helper, see tests/e2e/run.sh. Not installed.
 find_package(PkgConfig REQUIRED)

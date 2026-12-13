@@ -6,11 +6,56 @@
 #include <KWindowEffects>
 #include <LayerShellQt/Window>
 #include <Plasma/Theme>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusInterface>
+#include <QDBusReply>
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
 #include <QRegion>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QTimer>
+#include <cstdio>
+#include <memory>
+
+// The UI is plain QML in ~/.config/komet/ui, reloaded on change, so agents (and people) can
+// rewrite the dock without rebuilding. This host keeps only what QML can't do.
+// See data/AGENTS.md, installed to ~/.config/komet/AGENTS.md on every start.
+
+static const QString builtinDir = QStringLiteral(":/qt/qml/Komet/src/");
+static const QStringList uiFiles = {QStringLiteral("Main.qml"), QStringLiteral("SettingsWindow.qml"), QStringLiteral("layout.mjs")};
+
+static QString home()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/komet/");
+}
+
+static void writeFile(const QString &path, const QByteArray &data)
+{
+    QFile f(path);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        f.write(data);
+    }
+}
+
+static void copyBuiltin(const QString &to)
+{
+    QDir().mkpath(to);
+    for (const QString &name : uiFiles) {
+        QFile::remove(to + name);
+        QFile::copy(builtinDir + name, to + name);
+        QFile::setPermissions(to + name, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
+    }
+}
 
 // The bits QML can't do: input mask (so the transparent zoom headroom is click-through)
 // and KWin blur/contrast behind the panel SVG, using the Plasma theme's own settings.
@@ -62,65 +107,276 @@ private:
     QRect m_background;
 };
 
-int main(int argc, char **argv)
+// Loads a UI folder into its own engine; problems end up in `errors`.
+static std::unique_ptr<QQmlApplicationEngine> loadUi(const QString &dir, Komet *komet, Plasma::Theme *theme, QStringList *errors)
 {
-    QGuiApplication app(argc, argv);
-    app.setApplicationName(QStringLiteral("komet"));
-    app.setOrganizationName(QStringLiteral("komet"));
-    app.setDesktopFileName(QStringLiteral("komet"));
-
-    Plasma::Theme theme;
-    Komet komet(&theme);
-
-    QQmlApplicationEngine engine;
-    engine.rootContext()->setContextProperty(QStringLiteral("komet"), &komet);
-    engine.rootContext()->setContextProperty(QStringLiteral("plasmaTheme"), &theme);
-    engine.loadFromModule("Komet", "Main");
-
-    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
-    if (!window) {
-        return 1;
+    auto engine = std::make_unique<QQmlApplicationEngine>();
+    QObject::connect(engine.get(), &QQmlEngine::warnings, engine.get(), [errors](const QList<QQmlError> &list) {
+        for (const QQmlError &e : list) {
+            errors->append(e.toString());
+        }
+    });
+    engine->rootContext()->setContextProperty(QStringLiteral("komet"), komet);
+    engine->rootContext()->setContextProperty(QStringLiteral("plasmaTheme"), theme);
+    const QString main = dir + QStringLiteral("Main.qml");
+    engine->load(main.startsWith(u':') ? QUrl(QStringLiteral("qrc") + main) : QUrl::fromLocalFile(main));
+    if (!qobject_cast<QQuickWindow *>(engine->rootObjects().value(0))) {
+        if (errors->isEmpty()) {
+            errors->append(main + QStringLiteral(": the root object must be a Window"));
+        }
+        return nullptr;
     }
-    komet.window = window;
+    return engine;
+}
 
-    // Must be configured before the window is first shown.
-    auto *ls = LayerShellQt::Window::get(window);
-    ls->setScope(QStringLiteral("dock"));
-    ls->setLayer(LayerShellQt::Window::LayerTop);
-    ls->setAnchors({LayerShellQt::Window::AnchorBottom, LayerShellQt::Window::AnchorLeft, LayerShellQt::Window::AnchorRight});
-    ls->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
+// The running dock: owns the current UI, swaps it on reload, answers D-Bus.
+class Host : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.komet")
+public:
+    Host(Plasma::Theme *theme, bool safe)
+        : m_theme(theme)
+        , m_komet(theme)
+        , m_safe(safe)
+    {
+        m_debounce.setSingleShot(true);
+        m_debounce.setInterval(300); // editors write in several steps
+        connect(&m_debounce, &QTimer::timeout, this, &Host::Reload);
+        connect(&m_watcher, &QFileSystemWatcher::directoryChanged, &m_debounce, qOverload<>(&QTimer::start));
+        connect(&m_watcher, &QFileSystemWatcher::fileChanged, &m_debounce, qOverload<>(&QTimer::start));
+
+        connect(new KScreen::GetConfigOperation, &KScreen::ConfigOperation::finished, this, [this](KScreen::ConfigOperation *op) {
+            m_screens = qobject_cast<KScreen::GetConfigOperation *>(op)->config();
+            m_screensKnown = true;
+            if (m_screens) {
+                KScreen::ConfigMonitor::instance()->addConfig(m_screens);
+                connect(m_screens.data(), &KScreen::Config::prioritiesChanged, this, &Host::place);
+            }
+            place(); // falls back to Qt's primary screen if kscreen is unavailable
+        });
+        connect(qApp, &QGuiApplication::screenAdded, this, &Host::place);
+        connect(qApp, &QGuiApplication::screenRemoved, this, [this] { QMetaObject::invokeMethod(this, &Host::place, Qt::QueuedConnection); });
+    }
+
+    void start()
+    {
+        const QString ui = home() + QStringLiteral("ui/");
+        if (!QFileInfo::exists(ui + QStringLiteral("Main.qml"))) {
+            copyBuiltin(ui);
+        }
+        if (m_safe) {
+            report(QStringLiteral("safe mode (komet --safe): running the built-in UI, ui/ is not loaded"));
+            QStringList errors;
+            swap(errors, builtinDir);
+            return;
+        }
+        m_watcher.addPath(ui);
+        if (!Reload()) {
+            QStringList errors;
+            swap(errors, builtinDir);
+            appendLog(QStringLiteral("ui/ failed to load (see ui.error); running the built-in UI"));
+        }
+    }
+
+public Q_SLOTS:
+    // Loads ~/.config/komet/ui. On failure the current UI keeps running and ui.error says why.
+    Q_SCRIPTABLE bool Reload()
+    {
+        const QString ui = home() + QStringLiteral("ui/");
+        for (const QString &name : uiFiles) {
+            if (QFileInfo::exists(ui + name)) {
+                m_watcher.addPath(ui + name); // re-add: saving by rename drops the watch
+            }
+        }
+        QStringList errors;
+        if (!swap(errors, ui)) {
+            report(QStringLiteral("%1: ui/ failed to load; %2 keeps running\n\n%3\n")
+                       .arg(QDateTime::currentDateTime().toString(Qt::ISODate), m_engine ? QStringLiteral("the last good UI") : QStringLiteral("the built-in UI"),
+                            errors.join(u'\n')));
+            return false;
+        }
+        QFile::remove(home() + QStringLiteral("ui.error"));
+        return true;
+    }
+
+    // Saves what the dock window currently draws (no blur: that's the compositor's).
+    Q_SCRIPTABLE QString Shot(const QString &path)
+    {
+        return m_window && m_window->grabWindow().save(path) ? path : QString();
+    }
+
+    Q_SCRIPTABLE void Quit()
+    {
+        QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection);
+    }
+
+private:
+    bool swap(QStringList &errors, const QString &dir)
+    {
+        auto engine = loadUi(dir, &m_komet, m_theme, &errors);
+        if (!engine) {
+            return false;
+        }
+        // From here on, warnings (binding errors, TypeErrors) go to ui.log.
+        writeFile(home() + QStringLiteral("ui.log"),
+                  QStringLiteral("%1: loaded %2\n").arg(QDateTime::currentDateTime().toString(Qt::ISODate), dir).toUtf8() + errors.join(u'\n').toUtf8());
+        QObject::disconnect(engine.get(), &QQmlEngine::warnings, nullptr, nullptr);
+        connect(engine.get(), &QQmlEngine::warnings, this, [this](const QList<QQmlError> &list) {
+            for (const QQmlError &e : list) {
+                appendLog(e.toString());
+            }
+        });
+
+        auto *window = qobject_cast<QQuickWindow *>(engine->rootObjects().value(0));
+        // Must be configured before the window is first shown.
+        auto *ls = LayerShellQt::Window::get(window);
+        ls->setScope(QStringLiteral("dock"));
+        ls->setLayer(LayerShellQt::Window::LayerTop);
+        ls->setAnchors({LayerShellQt::Window::AnchorBottom, LayerShellQt::Window::AnchorLeft, LayerShellQt::Window::AnchorRight});
+        ls->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
+
+        std::swap(m_engine, engine);
+        m_window = window;
+        m_komet.window = window;
+        place();
+        engine.reset(); // the old UI goes once the new one is up
+        return true;
+    }
 
     // Qt's primaryScreen() doesn't follow Plasma's screen priority on Wayland; libkscreen does.
     // A layer surface can't change output, so moving means unmap + remap.
-    KScreen::ConfigPtr config;
-    auto place = [&] {
-        const auto primary = config ? config->primaryOutput() : KScreen::OutputPtr();
+    void place()
+    {
+        if (!m_window || !m_screensKnown) {
+            return; // first show waits for kscreen, so the dock never flashes on the wrong screen
+        }
+        const auto primary = m_screens ? m_screens->primaryOutput() : KScreen::OutputPtr();
         QScreen *target = QGuiApplication::primaryScreen();
         for (QScreen *s : QGuiApplication::screens()) {
             if (primary && s->name() == primary->name()) {
                 target = s;
             }
         }
-        if (window->isVisible() && ls->screen() == target) {
+        auto *ls = LayerShellQt::Window::get(m_window);
+        if (m_window->isVisible() && ls->screen() == target) {
             return;
         }
-        window->hide();
-        window->setScreen(target);
+        m_window->hide();
+        m_window->setScreen(target);
         ls->setScreen(target);
-        window->show();
-        komet.apply();
-    };
-    QObject::connect(new KScreen::GetConfigOperation, &KScreen::ConfigOperation::finished, &app, [&](KScreen::ConfigOperation *op) {
-        config = qobject_cast<KScreen::GetConfigOperation *>(op)->config();
-        if (config) {
-            KScreen::ConfigMonitor::instance()->addConfig(config);
-            QObject::connect(config.data(), &KScreen::Config::prioritiesChanged, &app, place);
-        }
-        place(); // also the first show; falls back to Qt's primary if kscreen is unavailable
-    });
-    QObject::connect(&app, &QGuiApplication::screenAdded, &app, place);
-    QObject::connect(&app, &QGuiApplication::screenRemoved, &app, [&] { QMetaObject::invokeMethod(&app, place, Qt::QueuedConnection); });
+        m_window->show();
+        m_komet.apply();
+    }
 
+    void report(const QString &text)
+    {
+        writeFile(home() + QStringLiteral("ui.error"), text.toUtf8());
+    }
+
+    void appendLog(const QString &line)
+    {
+        QFile f(home() + QStringLiteral("ui.log"));
+        if (f.open(QIODevice::Append)) {
+            f.write(line.toUtf8() + '\n');
+        }
+    }
+
+    Plasma::Theme *m_theme;
+    Komet m_komet;
+    bool m_safe;
+    KScreen::ConfigPtr m_screens;
+    bool m_screensKnown = false;
+    std::unique_ptr<QQmlApplicationEngine> m_engine;
+    QQuickWindow *m_window = nullptr;
+    QFileSystemWatcher m_watcher;
+    QTimer m_debounce;
+};
+
+// komet --check [dir]: load a UI folder once, offscreen, with throwaway settings.
+static int check(const QString &dir)
+{
+    QTemporaryDir settings;
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, settings.path());
+    Plasma::Theme theme;
+    Komet komet(&theme);
+    QStringList errors;
+    auto engine = loadUi(QDir(dir).absolutePath() + u'/', &komet, &theme, &errors);
+    if (engine) {
+        qobject_cast<QQuickWindow *>(engine->rootObjects().value(0))->show();
+        QTimer::singleShot(1500, qApp, &QCoreApplication::quit); // let bindings and timers run
+        qApp->exec();
+    }
+    for (const QString &e : std::as_const(errors)) {
+        std::fprintf(stderr, "%s\n", qPrintable(e));
+    }
+    std::printf("%s\n", errors.isEmpty() ? "ok" : "FAIL");
+    return errors.isEmpty() ? 0 : 1;
+}
+
+static const char usage[] =
+    "Usage: komet [--safe]            run the dock (replaces a running one)\n"
+    "       komet --check [dir]       load a UI folder offscreen and report errors (default ~/.config/komet/ui)\n"
+    "       komet --shot [file.png]   save what the running dock draws (default komet-shot.png)\n"
+    "Files and how to change the dock: ~/.config/komet/AGENTS.md\n";
+
+int main(int argc, char **argv)
+{
+    const QString cmd = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
+    const QString arg = argc > 2 ? QString::fromLocal8Bit(argv[2]) : QString();
+    if (cmd == u"--help" || cmd == u"-h") {
+        std::printf("%s", usage);
+        return 0;
+    }
+    if (cmd == u"--check") {
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    }
+
+    QGuiApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("komet"));
+    app.setOrganizationName(QStringLiteral("komet"));
+    app.setDesktopFileName(QStringLiteral("komet"));
+
+    if (cmd == u"--check") {
+        return check(arg.isEmpty() ? home() + QStringLiteral("ui") : arg);
+    }
+    auto bus = QDBusConnection::sessionBus();
+    const QString service = QStringLiteral("org.kde.komet");
+    if (cmd == u"--shot") {
+        const QString path = QFileInfo(arg.isEmpty() ? QStringLiteral("komet-shot.png") : arg).absoluteFilePath();
+        QDBusReply<QString> reply = QDBusInterface(service, QStringLiteral("/Komet"), service, bus).call(QStringLiteral("Shot"), path);
+        if (!reply.isValid() || reply.value().isEmpty()) {
+            std::fprintf(stderr, "komet --shot: %s\n", reply.isValid() ? "could not grab the dock window" : qPrintable(reply.error().message()));
+            return 1;
+        }
+        std::printf("%s\n", qPrintable(reply.value()));
+        return 0;
+    }
+    if (!cmd.isEmpty() && cmd != u"--safe") {
+        std::fprintf(stderr, "%s", usage);
+        return 2;
+    }
+
+    // One dock at a time: a new one replaces the running one (handy after edits to the host).
+    if (!bus.registerService(service)) {
+        QDBusInterface(service, QStringLiteral("/Komet"), service, bus).call(QStringLiteral("Quit"));
+        for (int i = 0; i < 50 && bus.interface()->isServiceRegistered(service); i++) {
+            QThread::msleep(100);
+        }
+        bus.registerService(service);
+    }
+
+    QDir().mkpath(home());
+    QFile agents(QStringLiteral(":/AGENTS.md"));
+    if (agents.open(QIODevice::ReadOnly)) {
+        writeFile(home() + QStringLiteral("AGENTS.md"), agents.readAll());
+    }
+    copyBuiltin(home() + QStringLiteral("default/")); // reference copy of the shipped UI, for diffs
+
+    Plasma::Theme theme;
+    Host host(&theme, cmd == u"--safe");
+    bus.registerObject(QStringLiteral("/Komet"), &host, QDBusConnection::ExportScriptableSlots);
+    host.start();
     return app.exec();
 }
 

@@ -90,6 +90,21 @@ input move 1006 424 click left;       shot 11-icon-size-up # "+" of "Icon size" 
 input move 930 578 click left         # "Hide automatically"
 input move 200 200; sleep 1;          shot 12-hidden
 input move $((W / 2)) $((H - 1));     shot 13-revealed # pushed against the bottom edge
+input move 930 578 click left         # auto-hide off again, so the dock stays in the shots
+input move 200 200; sleep 1;          shot 14-before-edit
+
+# The agent loop: edit ui/, the dock reloads; a broken edit keeps the last good UI running.
+ui=$XDG_CONFIG_HOME/komet/ui
+sed -i 's/readonly property int padding: 8/readonly property int padding: 20/' "$ui/Main.qml"
+sleep 2;                              shot 15-reloaded
+cp "$ui/Main.qml" "$out/Main.qml.good"; echo '}' >>"$ui/Main.qml"
+sleep 2;                              shot 16-broken
+[[ -s $XDG_CONFIG_HOME/komet/ui.error ]] && broken_reported=1 || broken_reported=0
+"$komet" --check "$ui" >/dev/null 2>&1 && check_broken=0 || check_broken=1
+cp "$out/Main.qml.good" "$ui/Main.qml"; sleep 2
+[[ -e $XDG_CONFIG_HOME/komet/ui.error ]] && error_cleared=0 || error_cleared=1
+"$komet" --check "$ui" >/dev/null 2>&1 && check_good=1 || check_good=0
+"$komet" --shot "$out/17-self.png" >/dev/null 2>&1 || true
 
 # Expected after the drag: the rest image with the first two icon slots swapped.
 x0=$((450 - n * slot / 2)) x1=$((450 - n * slot / 2 + slot))
@@ -121,5 +136,10 @@ check "settings window opens"           "(( \$(magick compare -metric AE '$out/9
 check "icon size applies live"          "(( \$(diffpx 10-settings 11-icon-size-up) > 500 ))"
 check "auto-hide slides the dock away"   "(( \$(diffpx 11-icon-size-up 12-hidden) > 500 && \$(diffpx 12-hidden 13-revealed) > 500 ))"
 check "screen edge reveals it"          "(( \$(diffpx 11-icon-size-up 13-revealed) > 500 ))"
+check "editing ui/ reloads the dock"     "(( \$(diffpx 14-before-edit 15-reloaded) > 500 ))"
+check "broken edit: last good UI stays"  "(( broken_reported && \$(diffpx 15-reloaded 16-broken) < 100 ))"
+check "fixing it clears ui.error"        "(( error_cleared ))"
+check "--check fails broken, passes good" "(( check_broken && check_good ))"
+check "--shot saves the dock"            "[[ \$(magick '$out/17-self.png' -alpha extract -format '%[fx:mean>0.001]' info: 2>/dev/null) == 1 ]]"
 echo "screenshots + logs: $out"
 exit $fail
