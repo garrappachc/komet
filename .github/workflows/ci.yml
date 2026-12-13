@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # Arch has current Plasma/KF6/Qt; Ubuntu runners are years behind.
+    container: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git cmake extra-cmake-modules ninja gcc nodejs \
+            qt6-declarative kirigami ksvg kwindowsystem layer-shell-qt libei libkscreen libplasma plasma-workspace
+      - uses: actions/checkout@v4
+      - name: Build
+        run: cmake -B build -G Ninja && cmake --build build
+      - name: Layout unit test
+        run: node src/layout.test.mjs
+      - name: Shipped UI loads (komet --check, offscreen)
+        run: HOME=$(mktemp -d) build/komet --check src
