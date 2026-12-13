@@ -159,6 +159,24 @@ Window {
                 function modelIndex() {
                     return tasksModel.makeModelIndex(index);
                 }
+                // libtaskmanager ignores requestActivate on a group, so do what the stock task
+                // manager does: raise the most recently used window, or cycle when already active.
+                function activateGroup() {
+                    const n = tasksModel.rowCount(modelIndex());
+                    const child = i => tasksModel.makeModelIndex(index, i);
+                    const data = (i, role) => tasksModel.data(child(i), role);
+                    let pick = 0;
+                    for (let i = 0; i < n; i++) {
+                        if (data(i, TaskManager.AbstractTasksModel.IsActive)) {
+                            pick = (i + 1) % n;
+                            break;
+                        }
+                        if (data(i, TaskManager.AbstractTasksModel.LastActivated) > data(pick, TaskManager.AbstractTasksModel.LastActivated)) {
+                            pick = i;
+                        }
+                    }
+                    tasksModel.requestActivate(child(pick));
+                }
                 // Tells KWin where this icon is, for the minimize animation.
                 function publishGeometry() {
                     if (model.IsWindow && root.hoverT === 0) {
@@ -259,6 +277,8 @@ Window {
                             menu.popup(task, point.position.x, point.position.y); // Wayland: no global cursor pos
                         } else if (button === Qt.MiddleButton) {
                             tasksModel.requestNewInstance(task.modelIndex());
+                        } else if (task.model.IsGroupParent) {
+                            task.activateGroup();
                         } else if (task.model.IsWindow && task.model.IsActive) {
                             tasksModel.requestToggleMinimized(task.modelIndex());
                         } else {
