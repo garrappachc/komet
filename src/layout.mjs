@@ -8,11 +8,17 @@
 // lies left of the cursor, so the point under the cursor stays put and the row grows
 // towards both sides in proportion (like macOS).
 //
-// gapAt/gapW: an unzoomed gap of gapW px before slot gapAt (the pinned | running separator).
-// u includes the gap; the zoom is computed as if it weren't there, then the gap is put back,
-// so the cursor point still stays put. gapX is the gap's left edge.
-export function layout(n, u, t, slot, maxZoom, radius, gapAt = n, gapW = 0) {
-    u -= Math.min(Math.max(u - gapAt * slot, 0), gapW);
+// gaps: [[at, w], ...] sorted by at: an unzoomed gap of w px before slot `at` (separators:
+// pinned | running, apps | trash). u includes the gaps; the zoom is computed as if they
+// weren't there, then the gaps are put back, so the cursor point still stays put.
+// gapXs[k] is gap k's left edge.
+export function layout(n, u, t, slot, maxZoom, radius, gaps = []) {
+    let before = 0, cut = 0;
+    for (const [at, w] of gaps) {
+        cut += Math.min(Math.max(u - at * slot - before, 0), w);
+        before += w;
+    }
+    u -= cut;
     const scales = [], xs = [];
     let K = 0, E = 0;
     for (let j = 0; j < n; j++) {
@@ -25,18 +31,21 @@ export function layout(n, u, t, slot, maxZoom, radius, gapAt = n, gapW = 0) {
         E += e;
     }
     let x = -K;
-    let gapX = x;
-    for (let j = 0; j < n; j++) {
-        if (j === gapAt) {
-            gapX = x;
-            x += gapW;
+    const gapXs = [];
+    let g = 0;
+    for (let j = 0; j <= n; j++) {
+        for (; g < gaps.length && gaps[g][0] <= j; g++) {
+            gapXs.push(x);
+            x += gaps[g][1];
         }
-        xs.push(x);
-        x += slot * scales[j];
+        if (j < n) {
+            xs.push(x);
+            x += slot * scales[j];
+        }
     }
-    if (gapAt >= n) {
-        gapX = x;
-        x += gapW;
+    for (; g < gaps.length; g++) { // gaps past the end
+        gapXs.push(x);
+        x += gaps[g][1];
     }
-    return { xs, scales, left: -K, width: x + K, gapX };
+    return { xs, scales, left: -K, width: x + K, gapXs };
 }

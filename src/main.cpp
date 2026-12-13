@@ -34,7 +34,7 @@
 // See data/AGENTS.md, installed to ~/.config/komet/AGENTS.md on every start.
 
 static const QString builtinDir = QStringLiteral(":/qt/qml/Komet/src/");
-static const QStringList uiFiles = {QStringLiteral("Main.qml"), QStringLiteral("SettingsWindow.qml"), QStringLiteral("layout.mjs")};
+static const QStringList uiFiles = {QStringLiteral("Main.qml"), QStringLiteral("SettingsWindow.qml"), QStringLiteral("Trash.qml"), QStringLiteral("layout.mjs")};
 
 static QString home()
 {

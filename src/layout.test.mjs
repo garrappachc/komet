@@ -32,14 +32,28 @@ for (let u = 1; u < n * slot; u += 0.5) {
 // cursor point still fixed (also inside the gap).
 const G = 30;
 for (let u = 0; u <= n * slot + G; u += 5) {
-    l = layout(n, u, 1, slot, Z, R, 3, G);
+    l = layout(n, u, 1, slot, Z, R, [[3, G]]);
     const v = u - Math.min(Math.max(u - 3 * slot, 0), G), plain = layout(n, v, 1, slot, Z, R);
     plain.xs.forEach((x, j) => close(l.xs[j], x + (j >= 3 ? G : 0)));
     close(l.width, plain.width + G);
-    close(l.gapX, plain.xs[3]);
+    close(l.gapXs[0], plain.xs[3]);
     if (u > 3 * slot + G) {
         const j = Math.min(Math.floor(v / slot), n - 1);
         close(l.xs[j] + (v - j * slot) * l.scales[j], u);
     }
+}
+// Two gaps (pinned | running, apps | trash at the end): the cursor point stays fixed
+// everywhere outside the gaps, and each gap sits right after its slot.
+const gaps = [[3, G], [n, 20]];
+for (let u = 0; u <= n * slot + G + 20; u += 3) {
+    l = layout(n, u, 1, slot, Z, R, gaps);
+    const v = u - Math.min(Math.max(u - 3 * slot, 0), G) - Math.min(Math.max(u - n * slot - G, 0), 20);
+    const j = Math.floor(v / slot);
+    const inGap = (u >= 3 * slot && u <= 3 * slot + G) || u >= n * slot + G;
+    if (!inGap && j < n) {
+        close(l.xs[j] + (v - j * slot) * l.scales[j], u);
+    }
+    close(l.gapXs[0] + G, l.xs[3]);
+    close(l.gapXs[1], l.xs[n - 1] + slot * l.scales[n - 1]);
 }
 console.log("ok");

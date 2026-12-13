@@ -19,6 +19,7 @@ the shipped dock is special: it is built from the same parts you have.
 |---|---|---|
 | `ui/Main.qml` | the dock: window, bar, icons, zoom, menu, auto-hide | you (copied from `default/` on first start) |
 | `ui/SettingsWindow.qml` | the "Configure Dock…" window | you |
+| `ui/Trash.qml` | the Trash applet: the example to copy for a new applet | you |
 | `ui/layout.mjs` | the zoom math, a pure function | you |
 | `ui/*` | anything else you add: more `.qml` files are types usable from `Main.qml` by file name | you |
 | `default/` | the shipped UI of this version, for reference and diffs. Don't edit: rewritten on every start | komet |
@@ -89,6 +90,24 @@ no keyboard) on the primary screen, then shows it. Its height is yours.
   `busctl --user --json=short call ...` for typed calls and JSON output.
 - `LayerShell.Window.exclusionZone` (`import org.kde.layershell`): space the
   dock reserves at the screen edge; 0 lets windows go under it.
+
+## Adding an applet
+
+`Trash.qml` is the reference applet; copy its shape:
+
+- An `Item` that is one more slot in the row: `Main.qml` adds it to
+  `slotCount`, places it at `row.xs[i]` with width `slot * row.scales[i]`,
+  and gives `layout()` a gap before it (`[[at, width], ...]`) for its
+  separator. Zoom, the cursor's fixed point and centring then just work.
+- Two icons like the app delegates: native size on whole pixels at rest, a
+  large mipmapped copy scaled while zoomed.
+- `HoverHandler` + in-surface `ToolTip`, `TapHandler` for clicks, a `Menu`
+  with `popupType: Popup.Window` opened at the click point.
+- State from the system without polling where possible (`FolderListModel`
+  watches the trash folder); actions through `komet.exec`/`startDetached`;
+  a confirmation (`kdialog`) before anything destructive.
+- Drops arrive through the dock-wide `DropArea` in `Main.qml`, which hands
+  them to whichever applet is under the pointer.
 
 ## QML that works here
 

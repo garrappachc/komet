@@ -32,14 +32,19 @@ Window {
         return c;
     }
     readonly property int sepW: pinnedCount > 0 && pinnedCount < repeater.count ? Math.round(slot / 2) : 0
-    readonly property real baseLeft: Math.round((width - repeater.count * slot - sepW) / 2) // whole pixels keep icons sharp
+    readonly property int trashSepW: repeater.count > 0 ? Math.round(slot / 2) : 0 // apps | trash
+    readonly property int slotCount: repeater.count + 1 // the trash is the last slot
+    readonly property real baseLeft: Math.round((width - slotCount * slot - sepW - trashSepW) / 2) // whole pixels keep icons sharp
 
     property real cursor: 0 // in unzoomed coordinates, see layout.mjs
-    property real hoverT: hover.hovered ? 1 : 0
+    // A drag (files onto the trash) counts as hovering: it reveals the dock and zooms it.
+    readonly property bool pointerIn: hover.hovered || dockDrop.containsDrag
+    property real hoverT: pointerIn ? 1 : 0
     Behavior on hoverT {
         NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic }
     }
-    readonly property var row: Layout.layout(repeater.count, cursor, hoverT, slot, maxZoom, zoomRadius, pinnedCount, sepW)
+    readonly property var row: Layout.layout(slotCount, cursor, hoverT, slot, maxZoom, zoomRadius,
+                                             [[pinnedCount, sepW], [repeater.count, trashSepW]])
 
     visible: false // shown by main.cpp after the layer-shell role is set
     color: "transparent"
@@ -48,7 +53,7 @@ Window {
 
     // Auto-hide: the bar slides off the bottom edge and only a 1 px strip under it stays
     // hoverable, so pushing the pointer against the screen edge brings it back.
-    readonly property bool wanted: !config.autoHide || hover.hovered || menu.visible
+    readonly property bool wanted: !config.autoHide || pointerIn || menu.visible || trash.menuOpen
     property bool revealed: true
     onWantedChanged: {
         if (wanted) {
@@ -73,7 +78,7 @@ Window {
     function syncRegions() {
         const bar = Qt.rect(bg.x, bg.y + dock.y, bg.width, bg.height);
         const input = !revealed ? Qt.rect(bg.x, height - 1, bg.width, 1)
-                    : hover.hovered ? Qt.rect(bg.x, tipRoom, bg.width, height - tipRoom) : bar;
+                    : pointerIn ? Qt.rect(bg.x, tipRoom, bg.width, height - tipRoom) : bar;
         komet.setRegions(input, bar);
     }
 
@@ -81,6 +86,23 @@ Window {
         id: hover
         onPointChanged: root.cursor = point.position.x - root.baseLeft
         onHoveredChanged: Qt.callLater(root.syncRegions)
+    }
+    onPointerInChanged: Qt.callLater(syncRegions)
+
+    // Covers the whole surface so a drag reaches the 1 px auto-hide strip and reveals the
+    // dock; only a drop on the trash is taken (Trash.qml).
+    DropArea {
+        id: dockDrop
+        anchors.fill: parent
+        onPositionChanged: drag => root.cursor = drag.x - root.baseLeft
+        onDropped: drop => {
+            if (drop.hasUrls && trash.contains(trash.mapFromItem(dockDrop, drop.x, drop.y))) {
+                trash.trashUrls(drop.urls);
+                drop.accept(Qt.MoveAction);
+            } else {
+                drop.accepted = false;
+            }
+        }
     }
 
     TaskManager.ActivityInfo { id: activityInfo }
@@ -111,6 +133,16 @@ Window {
         property int gap: 8
         property bool autoHide: false
         property bool currentDesktopOnly: false
+    }
+
+    // Launch bounce (see the task delegate): app id -> launch time, and one hop's shape.
+    // Off when the system's animation speed is "instant".
+    property var launches: ({})
+    readonly property real bounceAir: Kirigami.Units.longDuration * 2.4 // up + down
+    readonly property real bounceCycle: bounceAir > 0 ? bounceAir + Kirigami.Units.shortDuration : 0
+    function bounceShape(p) { // 0..1 of a cycle -> height 0..1: a thrown-ball arc, then rest
+        const q = p * bounceCycle / bounceAir;
+        return q < 1 ? 4 * q * (1 - q) : 0;
     }
 
     property SettingsWindow settingsWindow: null
@@ -157,12 +189,32 @@ Window {
 
         Rectangle { // pinned | running separator
             visible: root.sepW > 0
-            x: Math.round(root.baseLeft + root.row.gapX + root.sepW / 2)
+            x: Math.round(root.baseLeft + root.row.gapXs[0] + root.sepW / 2)
             width: 1
             height: Math.round(root.iconSize * 0.75)
             y: Math.round(bg.y + (bg.height - height) / 2)
             color: plasmaTheme.palette.windowText
             opacity: 0.4
+        }
+
+        Rectangle { // apps | trash separator
+            visible: root.trashSepW > 0
+            x: Math.round(root.baseLeft + root.row.gapXs[1] + root.trashSepW / 2)
+            width: 1
+            height: Math.round(root.iconSize * 0.75)
+            y: Math.round(bg.y + (bg.height - height) / 2)
+            color: plasmaTheme.palette.windowText
+            opacity: 0.4
+        }
+
+        Trash {
+            id: trash
+            dock: root
+            dropHovered: dockDrop.containsDrag && contains(mapFromItem(dockDrop, dockDrop.drag.x, dockDrop.drag.y))
+            x: root.baseLeft + (root.row.xs[repeater.count] ?? 0)
+            width: root.slot * (root.row.scales[repeater.count] ?? 1)
+            y: root.tipRoom
+            height: root.height - root.tipRoom - root.gap
         }
 
         Repeater {
@@ -210,19 +262,50 @@ Window {
                 y: root.tipRoom
                 height: root.height - root.tipRoom - root.gap // to the top of the zoom, so zoomed icons stay clickable
                 onXChanged: publishGeometry()
-                Component.onCompleted: Qt.callLater(publishGeometry)
+                Component.onCompleted: {
+                    Qt.callLater(publishGeometry);
+                    if (starting) {
+                        root.launches[appKey] = Date.now();
+                    } else {
+                        finishBounce();
+                    }
+                }
 
-                SequentialAnimation on opacity { // launch feedback
-                    running: task.model.IsStartup === true
-                    loops: Animation.Infinite
-                    alwaysRunToEnd: true
-                    NumberAnimation { to: 0.4; duration: Kirigami.Units.longDuration * 2 }
-                    NumberAnimation { to: 1; duration: Kirigami.Units.longDuration * 2 }
+                // Launch feedback: bounce, like macOS, while Plasma reports the app starting.
+                // The bounce is a function of the launch time (root.launches), so when the
+                // window's delegate replaces the startup one it carries on mid-air and lands
+                // at the end of that hop; fast apps still get one whole hop.
+                readonly property string appKey: model.AppId ?? ""
+                readonly property bool starting: model.IsStartup === true
+                readonly property real bounceHeight: Math.min(root.iconSize / 2, root.tipRoom + Math.ceil(root.iconSize * (root.maxZoom - 1)))
+                property real lift: 0
+                property real bounceEnd: 0 // ms since epoch; 0 = not finishing a bounce
+                onStartingChanged: if (starting) root.launches[appKey] = Date.now()
+                function finishBounce() { // called when this (window) delegate appears
+                    const start = root.launches[appKey];
+                    if (start && !starting && Date.now() - start < 60000) {
+                        const c = root.bounceCycle;
+                        bounceEnd = start + c * Math.max(1, Math.ceil((Date.now() - start) / c));
+                    }
+                }
+                FrameAnimation {
+                    running: (task.starting || task.bounceEnd > 0) && root.bounceCycle > 0
+                    onTriggered: {
+                        const now = Date.now(), start = root.launches[task.appKey] ?? now;
+                        if (!task.starting && now >= task.bounceEnd) { // landed
+                            task.lift = 0;
+                            task.bounceEnd = 0;
+                            delete root.launches[task.appKey];
+                            return;
+                        }
+                        task.lift = task.bounceHeight * root.bounceShape(((now - start) % root.bounceCycle) / root.bounceCycle);
+                    }
                 }
 
                 // At rest: native-size icon on whole pixels, as sharp as the theme can draw it.
                 Kirigami.Icon {
                     id: restIcon
+                    transform: Translate { y: -Math.round(task.lift) }
                     visible: !bigIcon.visible
                     x: Math.round((parent.width - width) / 2)
                     y: parent.height - root.padding - height
@@ -235,6 +318,7 @@ Window {
                 // so zooming never re-rasterizes the icon. Only used while this icon is magnified.
                 Kirigami.Icon {
                     id: bigIcon
+                    transform: Translate { y: -Math.round(task.lift) }
                     readonly property int size: Math.round(root.iconSize * root.maxZoom)
                     visible: task.zoom > 1.001
                     anchors.horizontalCenter: parent.horizontalCenter

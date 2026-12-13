@@ -17,7 +17,7 @@ Uses the same parts as plasmashell, so it looks and behaves like Plasma:
 ## Build
 
 ```sh
-sudo pacman -S cmake extra-cmake-modules
+sudo pacman -S cmake extra-cmake-modules kdialog # kdialog: "Empty Trash" confirmation
 cmake -B build -G Ninja -DCMAKE_INSTALL_PREFIX=~/.local
 cmake --build build && cmake --install build
 ```
@@ -33,6 +33,7 @@ Start on login: System Settings → Autostart → Add Application → Komet.
 - Left click: launch / activate / minimize if already active
 - Middle click: new instance
 - Hover: app name tooltip
+- Trash (right end): click opens it, drop files to trash them, right click: Open, Empty Trash
 - Drag: reorder (within pinned or within running apps)
 - Auto-hide on: push the pointer against the bottom edge under the dock to bring it back
 - Right click: New Window, Pin/Unpin, Close, Configure Dock…

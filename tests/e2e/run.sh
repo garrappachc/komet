@@ -49,7 +49,8 @@ sleep 4
 # Dock geometry, mirrors the constants at the top of src/Main.qml.
 n=${#apps[@]} slot=60 # iconSize 48 + spacing 12
 y=$((H - 8 - 32))
-icon() { echo $((W / 2 - n * slot / 2 + slot / 2 + $1 * slot)); }
+# The row is n apps, then a half-slot separator and the trash, centred.
+icon() { echo $((W / 2 - ((n + 1) * slot + slot / 2) / 2 + slot / 2 + $1 * slot)); }
 
 shot() {
     # ponytail: spectacle now and then drops the capture (KWin logs "broken pipe"); retry.
@@ -107,7 +108,7 @@ cp "$out/Main.qml.good" "$ui/Main.qml"; sleep 2
 "$komet" --shot "$out/17-self.png" >/dev/null 2>&1 || true
 
 # Expected after the drag: the rest image with the first two icon slots swapped.
-x0=$((450 - n * slot / 2)) x1=$((450 - n * slot / 2 + slot))
+x0=$(( $(icon 0) - slot / 2 - (W / 2 - 450) )) x1=$((x0 + slot))
 magick "$out/1-rest-dock.png" \
     \( -clone 0 -crop ${slot}x220+$x0+0 +repage \) \( -clone 0 -crop ${slot}x220+$x1+0 +repage \) \
     \( -clone 0 -clone 2 -geometry +$x0+0 -composite -clone 1 -geometry +$x1+0 -composite \) \
