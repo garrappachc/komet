@@ -33,10 +33,11 @@ Start on login: System Settings → Autostart → Add Application → Komet.
 - Left click: launch / activate / minimize if already active
 - Middle click: new instance
 - Drag: reorder
+- Auto-hide on: push the pointer against the bottom edge under the dock to bring it back
 - Right click: New Window, Pin/Unpin, Close, Configure Dock…
 
-The settings window (icon size, magnification and its reach, distance from the screen edge,
-current-desktop-only) applies changes live. Pins and settings live in
+The settings window (icon size, spacing, magnification and its reach, distance from the screen edge,
+auto-hide, current-desktop-only) applies changes live. Pins and settings live in
 `~/.config/komet/komet.conf`. The zoom math is in `src/layout.mjs`; check it with
 `node src/layout.test.mjs`.
 
@@ -49,9 +50,9 @@ cmake --build build && cmake --install build && tests/e2e/run.sh
 Runs the installed dock in a private headless KWin (own D-Bus session, fresh config, so it never
 touches your desktop) with two apps, drives a real pointer through KWin's EIS interface
 (`build/ei-input`, libei), takes screenshots with Spectacle and checks hover zoom, zoom
-tracking, leaving, the context menu, clicks, drag-to-reorder and the settings window. Screenshots and logs end up in `build/e2e/`.
+tracking, leaving, the context menu, clicks, drag-to-reorder, the settings window and auto-hide. Screenshots and logs end up in `build/e2e/`.
 
 ## Not (yet) included
 
-Auto-hide, multi-monitor (shows on the primary screen),
+Dodge-windows hiding, multi-monitor (shows on the primary screen),
 non-bottom edges, tooltips/previews, X11.

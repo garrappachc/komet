@@ -29,7 +29,15 @@ export QT_FORCE_STDERR_LOGGING=1
 unset DISPLAY
 sock=komet-e2e-$$
 kwin_wayland --virtual --socket "$sock" --width $W --height $H >"$out/kwin.log" 2>&1 &
-trap 'exec 3>&- 2>/dev/null; kill $(jobs -p) 2>/dev/null; wait 2>/dev/null; rm -rf "$XDG_CONFIG_HOME"' EXIT
+# Bus-activated services (kactivitymanagerd, ksecretd, portals) outlive dbus-run-session.
+cleanup() {
+    kill ${EI_PID:-} $(jobs -p) 2>/dev/null; wait 2>/dev/null; rm -rf "$XDG_CONFIG_HOME"
+    for p in /proc/[0-9]*; do
+        [[ ${p#/proc/} == $$ ]] && continue
+        grep -qzx "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" "$p/environ" 2>/dev/null && kill "${p#/proc/}" 2>/dev/null
+    done
+}
+trap cleanup EXIT
 for _ in $(seq 100); do [[ -S $XDG_RUNTIME_DIR/$sock ]] && break; sleep 0.1; done
 export WAYLAND_DISPLAY=$sock
 
@@ -39,18 +47,22 @@ komet_pid=$!
 sleep 4
 
 # Dock geometry, mirrors the constants at the top of src/Main.qml.
-n=${#apps[@]} slot=54
+n=${#apps[@]} slot=60 # iconSize 48 + spacing 12
 y=$((H - 8 - 32))
 icon() { echo $((W / 2 - n * slot / 2 + slot / 2 + $1 * slot)); }
 
 shot() {
-    spectacle -b -n -f -o "$out/$1.png" >/dev/null 2>&1
+    # ponytail: spectacle now and then drops the capture (KWin logs "broken pipe"); retry.
+    for _ in 1 2 3; do spectacle -b -n -f -o "$out/$1.png" >/dev/null 2>&1 && [[ -s $out/$1.png ]] && break; done
     magick "$out/$1.png" -crop 900x220+$((W / 2 - 450))+$((H - 220)) +repage "$out/$1-dock.png"
 }
 
 # One input process for the whole run (see ei-input.cpp for why).
-exec 3> >("$ei")
-input() { echo "$*" >&3; sleep 0.5; }
+# Lockstep: wait for "ready", then for "done" after each command, so a slow device setup
+# can't queue commands up and fire them after the screenshots were taken.
+coproc EI { exec "$ei"; }
+read -r -t 10 -u "${EI[0]}" reply && [[ $reply == ready ]] || { echo "FAIL ei-input not ready"; exit 1; }
+input() { echo "$*" >&"${EI[1]}"; read -r -t 10 -u "${EI[0]}" reply; sleep 0.5; }
 shot 1-rest
 input move "$(icon 0)" $y;            shot 2-hover-first
 input move "$(icon $((n - 1)))" $y;   shot 3-hover-last
@@ -64,7 +76,10 @@ input release left; input move 200 200; shot 9-dragged
 # "Configure Dock…" is the last menu item; the menu flips up, so it sits just above the click.
 input move "$(icon 0)" $y click right; input move $(( $(icon 0) + 40 )) $((y - 85)) click left
 sleep 1;                              shot 10-settings
-input move 1006 454 click left;       shot 11-icon-size-up # "+" of "Icon size" (fixed layout)
+input move 1006 424 click left;       shot 11-icon-size-up # "+" of "Icon size" (fixed layout)
+input move 930 578 click left         # "Hide automatically"
+input move 200 200; sleep 1;          shot 12-hidden
+input move $((W / 2)) $((H - 1));     shot 13-revealed # pushed against the bottom edge
 
 # Expected after the drag: the rest image with the first two icon slots swapped.
 x0=$((450 - n * slot / 2)) x1=$((450 - n * slot / 2 + slot))
@@ -90,5 +105,7 @@ check "leaving after a click restores"  "(( \$(diffpx 1-rest 8-left-after-click)
 check "drag reorders, mirrors rest"     "(( \$(diffpx 9-dragged 1-rest) > 500 && \$(diffpx 9-dragged 1-rest-swapped) < 100 ))"
 check "settings window opens"           "(( \$(magick compare -metric AE '$out/9-dragged.png' '$out/10-settings.png' null: 2>&1 | cut -d' ' -f1 | cut -d. -f1) > 10000 ))"
 check "icon size applies live"          "(( \$(diffpx 10-settings 11-icon-size-up) > 500 ))"
+check "auto-hide slides the dock away"   "(( \$(diffpx 11-icon-size-up 12-hidden) > 500 && \$(diffpx 12-hidden 13-revealed) > 500 ))"
+check "screen edge reveals it"          "(( \$(diffpx 11-icon-size-up 13-revealed) > 500 ))"
 echo "screenshots + logs: $out"
 exit $fail

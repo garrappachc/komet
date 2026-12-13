@@ -1,6 +1,7 @@
 // Injects real pointer input into the KWin on the current session bus via libei.
 // Usage: ei-input move X Y | click|press|release left|right|middle | sleep MS ...   (logical px)
-//        ei-input < commands     (one long-lived device; same commands, one or more per line)
+//        ei-input < commands     (one long-lived device; same commands, one or more per line;
+//                                  prints "ready" once set up and "done" after each line)
 // Keep one process for a whole scenario: each connection adds and removes a pointer device,
 // and with no other pointer the seat drops its pointer capability, so clients never get leave.
 #include <QCoreApplication>
@@ -107,8 +108,10 @@ int main(int argc, char **argv)
         }
         run(args);
     } else {
+        std::cout << "ready" << std::endl;
         for (std::string line; std::getline(std::cin, line);) {
             run(QByteArray::fromStdString(line).simplified().split(' '));
+            std::cout << "done" << std::endl;
         }
     }
     pump(ei, 50);

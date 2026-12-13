@@ -30,6 +30,16 @@ QQC2.ApplicationWindow {
             onValueModified: win.config.iconSize = value
         }
 
+        QQC2.SpinBox {
+            Kirigami.FormData.label: "Icon spacing:"
+            from: 0
+            to: 32
+            stepSize: 2
+            value: win.config.spacing
+            textFromValue: v => v + " px"
+            onValueModified: win.config.spacing = value
+        }
+
         RowLayout {
             Kirigami.FormData.label: "Magnification:"
             QQC2.Slider {
@@ -63,6 +73,13 @@ QQC2.ApplicationWindow {
             value: win.config.gap
             textFromValue: v => v + " px"
             onValueModified: win.config.gap = value
+        }
+
+        QQC2.CheckBox {
+            Kirigami.FormData.label: "Visibility:"
+            text: "Hide automatically"
+            checked: win.config.autoHide
+            onToggled: win.config.autoHide = checked
         }
 
         Kirigami.Separator {
