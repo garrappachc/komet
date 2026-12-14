@@ -166,6 +166,9 @@ Window {
         launchInPlace: true
         separateLaunchers: true // pinned first; move() keeps them apart
         hideActivatedLaunchers: true
+        // Pins set from outside (another screen's dock, through komet.conf) don't move a
+        // running app in front of the separator by themselves; flipping this re-sorts.
+        onLauncherListChanged: { separateLaunchers = false; separateLaunchers = true; }
     }
 
     // Pins and settings persist in ~/.config/komet/komet.conf

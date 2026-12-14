@@ -1,7 +1,3 @@
-#include <KScreen/Config>
-#include <KScreen/ConfigMonitor>
-#include <KScreen/GetConfigOperation>
-#include <KScreen/Output>
 #include <KSvg/FrameSvg>
 #include <KWindowEffects>
 #include <LayerShellQt/Window>
@@ -27,6 +23,7 @@
 #include <QThread>
 #include <QTimer>
 #include <cstdio>
+#include <map>
 #include <memory>
 
 // The UI is plain QML in ~/.config/komet/ui, reloaded on change, so agents (and people) can
@@ -223,7 +220,8 @@ static std::unique_ptr<QQmlApplicationEngine> loadUi(const QString &dir, Plasma:
     return engine;
 }
 
-// The running dock: owns the current UI, swaps it on reload, answers D-Bus.
+// The running docks, one per screen, each its own engine on the same UI folder: owns them,
+// swaps them on reload, answers D-Bus.
 class Host : public QObject
 {
     Q_OBJECT
@@ -238,18 +236,23 @@ public:
         connect(&m_debounce, &QTimer::timeout, this, &Host::Reload);
         connect(&m_watcher, &QFileSystemWatcher::directoryChanged, &m_debounce, qOverload<>(&QTimer::start));
         connect(&m_watcher, &QFileSystemWatcher::fileChanged, &m_debounce, qOverload<>(&QTimer::start));
+        // komet.conf is replaced on every write (rename), so watch its folder.
+        m_confWatcher.addPath(home());
+        connect(&m_confWatcher, &QFileSystemWatcher::directoryChanged, this, &Host::syncConfig);
+        m_conf = readConfig();
 
-        connect(new KScreen::GetConfigOperation, &KScreen::ConfigOperation::finished, this, [this](KScreen::ConfigOperation *op) {
-            m_screens = qobject_cast<KScreen::GetConfigOperation *>(op)->config();
-            m_screensKnown = true;
-            if (m_screens) {
-                KScreen::ConfigMonitor::instance()->addConfig(m_screens);
-                connect(m_screens.data(), &KScreen::Config::prioritiesChanged, this, &Host::place);
+        connect(qApp, &QGuiApplication::screenAdded, this, [this](QScreen *s) {
+            QStringList errors;
+            if (!add(s, m_dir, errors) && !add(s, builtinDir, errors)) {
+                appendLog(QStringLiteral("no dock for screen %1:\n%2").arg(s->name(), errors.join(u'\n')));
             }
-            place(); // falls back to Qt's primary screen if kscreen is unavailable
         });
-        connect(qApp, &QGuiApplication::screenAdded, this, &Host::place);
-        connect(qApp, &QGuiApplication::screenRemoved, this, [this] { QMetaObject::invokeMethod(this, &Host::place, Qt::QueuedConnection); });
+        connect(qApp, &QGuiApplication::screenRemoved, this, [this](QScreen *s) {
+            auto node = m_docks.extract(s);
+            if (!node.empty()) {
+                node.mapped().engine.release()->deleteLater(); // not from inside Qt's screen teardown
+            }
+        });
     }
 
     void start()
@@ -285,7 +288,7 @@ public Q_SLOTS:
         QStringList errors;
         if (!swap(errors, ui)) {
             report(QStringLiteral("%1: ui/ failed to load; %2 keeps running\n\n%3\n")
-                       .arg(QDateTime::currentDateTime().toString(Qt::ISODate), m_engine ? QStringLiteral("the last good UI") : QStringLiteral("the built-in UI"),
+                       .arg(QDateTime::currentDateTime().toString(Qt::ISODate), m_docks.empty() ? QStringLiteral("the built-in UI") : QStringLiteral("the last good UI"),
                             errors.join(u'\n')));
             return false;
         }
@@ -293,10 +296,14 @@ public Q_SLOTS:
         return true;
     }
 
-    // Saves what the dock window currently draws (no blur: that's the compositor's).
+    // Saves what the dock window on the primary screen draws (no blur: that's the compositor's).
     Q_SCRIPTABLE QString Shot(const QString &path)
     {
-        return m_window && m_window->grabWindow().save(path) ? path : QString();
+        auto it = m_docks.find(QGuiApplication::primaryScreen());
+        if (it == m_docks.end()) {
+            it = m_docks.begin();
+        }
+        return it != m_docks.end() && it->second.window->grabWindow().save(path) ? path : QString();
     }
 
     Q_SCRIPTABLE void Quit()
@@ -305,15 +312,35 @@ public Q_SLOTS:
     }
 
 private:
+    struct Dock {
+        std::unique_ptr<QQmlApplicationEngine> engine;
+        QQuickWindow *window;
+    };
+
+    // Loads `dir` once per screen; all or nothing, so a broken edit leaves every dock as it was.
     bool swap(QStringList &errors, const QString &dir)
+    {
+        std::map<QScreen *, Dock> old;
+        std::swap(old, m_docks);
+        for (QScreen *s : QGuiApplication::screens()) {
+            if (!add(s, dir, errors)) {
+                std::swap(old, m_docks);
+                return false; // the half-built new docks go with `old`
+            }
+        }
+        m_dir = dir;
+        // From here on, warnings (binding errors, TypeErrors) go to ui.log.
+        writeFile(home() + QStringLiteral("ui.log"),
+                  QStringLiteral("%1: loaded %2\n").arg(QDateTime::currentDateTime().toString(Qt::ISODate), dir).toUtf8() + errors.join(u'\n').toUtf8());
+        return true; // the old UI goes once the new one is up
+    }
+
+    bool add(QScreen *screen, const QString &dir, QStringList &errors)
     {
         auto engine = loadUi(dir, m_theme, &errors);
         if (!engine) {
             return false;
         }
-        // From here on, warnings (binding errors, TypeErrors) go to ui.log.
-        writeFile(home() + QStringLiteral("ui.log"),
-                  QStringLiteral("%1: loaded %2\n").arg(QDateTime::currentDateTime().toString(Qt::ISODate), dir).toUtf8() + errors.join(u'\n').toUtf8());
         QObject::disconnect(engine.get(), &QQmlEngine::warnings, nullptr, nullptr);
         connect(engine.get(), &QQmlEngine::warnings, this, [this](const QList<QQmlError> &list) {
             for (const QQmlError &e : list) {
@@ -322,45 +349,53 @@ private:
         });
 
         auto *window = qobject_cast<QQuickWindow *>(engine->rootObjects().value(0));
-        // Must be configured before the window is first shown.
+        // Must be configured before the window is first shown. A layer surface stays on its output.
         auto *ls = LayerShellQt::Window::get(window);
         ls->setScope(QStringLiteral("dock"));
         ls->setLayer(LayerShellQt::Window::LayerTop);
         ls->setAnchors({LayerShellQt::Window::AnchorBottom, LayerShellQt::Window::AnchorLeft, LayerShellQt::Window::AnchorRight});
         ls->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
-
-        std::swap(m_engine, engine);
-        m_window = window;
-        m_komet = m_engine->rootContext()->contextProperty(QStringLiteral("komet")).value<Komet *>();
-        m_komet->window = window;
-        place();
-        engine.reset(); // the old UI goes once the new one is up
+        window->setScreen(screen);
+        ls->setScreen(screen);
+        auto *komet = engine->rootContext()->contextProperty(QStringLiteral("komet")).value<Komet *>();
+        komet->window = window;
+        window->show();
+        komet->apply();
+        m_docks[screen] = {std::move(engine), window};
         return true;
     }
 
-    // Qt's primaryScreen() doesn't follow Plasma's screen priority on Wayland; libkscreen does.
-    // A layer surface can't change output, so moving means unmap + remap.
-    void place()
+    // Each dock has its own QML Settings, and those don't notice each other's writes. So when
+    // komet.conf changes (a pin, a setting, a hand edit), the keys that changed go to every
+    // dock. Only changed keys: a dock mid-edit (dragging a slider) keeps its newer value.
+    static QVariantMap readConfig()
     {
-        if (!m_window || !m_screensKnown) {
-            return; // first show waits for kscreen, so the dock never flashes on the wrong screen
+        QSettings s; // same file and in-process cache as QML's Settings
+        s.sync();
+        QVariantMap map;
+        for (const QString &k : s.allKeys()) {
+            map[k] = s.value(k);
         }
-        const auto primary = m_screens ? m_screens->primaryOutput() : KScreen::OutputPtr();
-        QScreen *target = QGuiApplication::primaryScreen();
-        for (QScreen *s : QGuiApplication::screens()) {
-            if (primary && s->name() == primary->name()) {
-                target = s;
+        return map;
+    }
+
+    void syncConfig()
+    {
+        const QVariantMap now = readConfig();
+        for (auto it = now.begin(); it != now.end(); ++it) {
+            if (m_conf.value(it.key()) == it.value()) {
+                continue;
+            }
+            for (auto &[screen, dock] : m_docks) {
+                for (QObject *o : dock.window->findChildren<QObject *>()) {
+                    if (QByteArray(o->metaObject()->className()).startsWith("QQmlSettings") && o->property("category").toString().isEmpty()
+                        && o->metaObject()->indexOfProperty(it.key().toUtf8()) >= 0) {
+                        o->setProperty(it.key().toUtf8(), it.value());
+                    }
+                }
             }
         }
-        auto *ls = LayerShellQt::Window::get(m_window);
-        if (m_window->isVisible() && ls->screen() == target) {
-            return;
-        }
-        m_window->hide();
-        m_window->setScreen(target);
-        ls->setScreen(target);
-        m_window->show();
-        m_komet->apply();
+        m_conf = now;
     }
 
     void report(const QString &text)
@@ -377,13 +412,12 @@ private:
     }
 
     Plasma::Theme *m_theme;
-    Komet *m_komet = nullptr;
     bool m_safe;
-    KScreen::ConfigPtr m_screens;
-    bool m_screensKnown = false;
-    std::unique_ptr<QQmlApplicationEngine> m_engine;
-    QQuickWindow *m_window = nullptr;
+    QString m_dir = builtinDir; // the UI the docks run, for screens plugged in later
+    std::map<QScreen *, Dock> m_docks;
     QFileSystemWatcher m_watcher;
+    QFileSystemWatcher m_confWatcher;
+    QVariantMap m_conf;
     QTimer m_debounce;
 };
 

@@ -68,7 +68,14 @@ the shipped dock is special: it is built from the same parts you have.
 
 The root of `Main.qml` must be a `Window` with `visible: false`: komet makes
 it a layer-shell surface (scope `dock`, top layer, anchored bottom/left/right,
-no keyboard) on the primary screen, then shows it. Its height is yours.
+no keyboard), then shows it. Its height is yours.
+
+There is one dock per screen: `Main.qml` is loaded once per screen, each copy
+in its own QML engine (its own `komet`, `TasksModel`, `Settings`). They share
+nothing in memory; when `komet.conf` changes, the host copies the changed keys
+into every copy's (category-less) `Settings`, so pins and settings stay in step.
+State that lives only in QML (hover, open menus, the order of running unpinned
+apps) is per screen. `komet --shot` grabs the dock on the primary screen.
 
 - `komet.setRegions(input, background[, popup])` (`rect`s in window
   coordinates): `input` is where the surface takes pointer input, everything

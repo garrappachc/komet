@@ -1,6 +1,6 @@
 # komet
 
-A minimal dock for KDE Plasma 6 (Wayland): pinned apps | running apps, with running dots and parabolic zoom.
+A minimal dock for KDE Plasma 6 (Wayland): pinned apps | running apps, with running dots and parabolic zoom, on every screen.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/demo-dark.gif">
@@ -77,7 +77,7 @@ cmake --build build && cmake --install build && tests/e2e/run.sh
 Runs the installed dock in a private headless KWin (own D-Bus session, fresh config, so it never
 touches your desktop) with two apps, drives a real pointer through KWin's EIS interface
 (`build/ei-input`, libei), takes screenshots with Spectacle and checks hover zoom, zoom
-tracking, tooltips, leaving, the context menu, clicks, drag-to-reorder, the settings window, auto-hide, and the agent loop (edit, reload, broken edit, `--check`, `--shot`). Screenshots and logs end up in `build/e2e/`.
+tracking, tooltips, leaving, the context menu, clicks, drag-to-reorder, the settings window, auto-hide, a second screen's dock staying in step, and the agent loop (edit, reload, broken edit, `--check`, `--shot`). Screenshots and logs end up in `build/e2e/`.
 
 CI (`.github/workflows/ci.yml`) builds komet, runs the layout test and `komet --check`, and runs
 this same end-to-end test in an Arch container on a virtual GPU (`vgem`; Mesa renders in
@@ -85,5 +85,5 @@ software). Its screenshots are uploaded as the `e2e` artifact.
 
 ## Not (yet) included
 
-Dodge-windows hiding, multi-monitor (shows on the primary screen),
+Dodge-windows hiding,
 non-bottom edges, X11.

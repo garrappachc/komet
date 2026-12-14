@@ -13,7 +13,7 @@ jobs:
       - name: Install dependencies
         run: |
           pacman -Syu --noconfirm --needed git cmake extra-cmake-modules ninja gcc pkgconf nodejs \
-            qt6-declarative kirigami ksvg kwindowsystem layer-shell-qt libei libkscreen libplasma plasma-workspace
+            qt6-declarative kirigami ksvg kwindowsystem layer-shell-qt libei libplasma plasma-workspace
       - uses: actions/checkout@v5
       - name: Build
         run: cmake -B build -G Ninja && cmake --build build

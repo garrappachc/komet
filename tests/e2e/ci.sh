@@ -3,7 +3,7 @@
 # Runs in archlinux:latest with the host's /dev/dri (see .github/workflows/ci.yml).
 set -euo pipefail
 pacman -Syu --noconfirm --needed git cmake extra-cmake-modules ninja gcc pkgconf \
-    qt6-declarative kirigami ksvg kwindowsystem layer-shell-qt libei libkscreen libplasma plasma-workspace \
+    qt6-declarative kirigami ksvg kwindowsystem layer-shell-qt libei libplasma plasma-workspace \
     kwin spectacle kcalc dolphin imagemagick dbus mesa breeze breeze-icons \
     qqc2-desktop-style plasma-integration noto-fonts >/dev/null
 setcap -r /usr/bin/kwin_wayland # its CAP_SYS_NICE can't be granted in a container

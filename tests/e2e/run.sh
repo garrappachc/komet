@@ -35,7 +35,7 @@ mkdir -p "$XDG_CONFIG_HOME" # empty: no pins, default theme, deterministic
 export QT_FORCE_STDERR_LOGGING=1
 unset DISPLAY
 sock=komet-e2e-$$
-kwin_wayland --virtual --socket "$sock" --width $W --height $H >"$out/kwin.log" 2>&1 &
+kwin_wayland --virtual --output-count 2 --socket "$sock" --width $W --height $H >"$out/kwin.log" 2>&1 &
 # Bus-activated services (kactivitymanagerd, ksecretd, portals) outlive dbus-run-session.
 cleanup() {
     kill ${EI_PID:-} $(jobs -p) 2>/dev/null; wait 2>/dev/null; rm -rf "$HOME"
@@ -62,7 +62,8 @@ icon() { echo $((W / 2 - ((n + 1) * slot + slot / 2) / 2 + slot / 2 + $1 * slot)
 shot() {
     # ponytail: spectacle now and then drops the capture (KWin logs "broken pipe"); retry.
     for _ in 1 2 3; do spectacle -b -n -f -o "$out/$1.png" >/dev/null 2>&1 && [[ -s $out/$1.png ]] && break; done
-    magick "$out/$1.png" -crop 900x220+$((W / 2 - 450))+$((H - 220)) +repage "$out/$1-dock.png"
+    magick "$out/$1.png" -crop 900x220+$((W / 2 - 450))+$((H - 220)) +repage -background black -alpha remove "$out/$1-dock.png"
+    magick "$out/$1.png" -crop 900x220+$((W + W / 2 - 450))+$((H - 220)) +repage -background black -alpha remove "$out/$1-dock2.png" # second screen, to the right
 }
 
 # One input process for the whole run (see ei-input.cpp for why).
@@ -90,11 +91,11 @@ input move "$(icon 1)" $y click left; input move 200 200; shot 9-group-active
 # Pin the first icon ("Pin to Dock" is the 2nd item of the menu above the click): a
 # separator now splits it from the running-only app, pushing that one right.
 input move "$(icon 0)" $y click right; input move $(( $(icon 0) + 10 )) $((y - 150)) click left
-input move 200 200;                   shot 9-pinned
+input move 200 200; sleep 1;          shot 9-pinned # the other dock picks the pin up from komet.conf
 # "Configure Dock…" is the last menu item; the menu flips up, so it sits just above the click.
 input move "$(icon 0)" $y click right; input move $(( $(icon 0) + 40 )) $((y - 85)) click left
 sleep 1;                              shot 10-settings
-input move 980 411 scroll up;          shot 11-icon-size-up # over the "Icon size" field; any SpinBox style
+input move 980 411 scroll up; sleep 1; shot 11-icon-size-up # over the "Icon size" field; any SpinBox style
 # Auto-hide through the config file plus a reload (which re-reads it): no clicks on a
 # settings window whose layout depends on fonts. (The reload closes that window.)
 ui=$XDG_CONFIG_HOME/komet/ui
@@ -149,6 +150,9 @@ check "menu closes and dock rests"      "(( \$(diffpx 1-rest 6-menu-closed) < 10
 check "leaving after a click restores"  "(( \$(diffpx 1-rest 8-left-after-click) < 100 ))"
 check "drag reorders, mirrors rest"     "(( \$(diffpx 9-dragged 1-rest) > 500 && \$(diffpx 9-dragged 1-rest-swapped) < 100 ))"
 check "clicking a group raises it"      "(( \$(magick compare -metric AE '$out/9-other-active.png' '$out/9-group-active.png' null: 2>&1 | cut -d' ' -f1 | cut -d. -f1) > 10000 ))"
+twin() { magick compare -metric AE "$out/$1-dock.png[900x80+0+140]" "$out/$1-dock2.png[900x80+0+140]" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1; }
+check "a dock on the second screen too"  "(( \$(twin 1-rest) < 100 ))"
+check "pins and settings reach it"       "(( \$(twin 9-pinned) < 100 && \$(twin 11-icon-size-up) < 100 ))"
 check "pinning adds a separator"        "(( \$(diffpx 9-group-active 9-pinned) > 500 ))"
 check "settings window opens"           "(( \$(magick compare -metric AE '$out/9-dragged.png' '$out/10-settings.png' null: 2>&1 | cut -d' ' -f1 | cut -d. -f1) > 10000 ))"
 check "icon size applies live"          "(( \$(diffpx 10-settings 11-icon-size-up) > 500 ))"
