@@ -144,6 +144,7 @@ for ((px = $(icon 0) - 60; px <= $(icon 7) + 40; px += 10)); do sweep+=" move $p
 for ((px = $(icon 7) + 40; px >= $(icon 4); px -= 10)); do sweep+=" move $px $y sleep 20"; done
 input $sweep sleep 300 click left sleep 150 move $(icon 4) $((H - 300))
 wait $capture
+qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript autominimize >/dev/null
 ffmpeg -v error -y -f concat -i "$log/demo/frames.txt" -vf "fps=30,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" "$out/demo-$theme.gif"
 ffmpeg -v error -y -f concat -i "$log/demo/frames.txt" -vf "fps=30,format=yuv420p" -c:v libx264 -crf 18 -movflags +faststart "$out/demo-$theme.mp4"
 echo "demo: $(cat "$log/capture.log")"
