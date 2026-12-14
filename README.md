@@ -7,45 +7,6 @@ A minimal dock for KDE Plasma 6 (Wayland): pinned apps | running apps, with runn
   <img src="docs/gallery/demo-light.gif" alt="Sweeping the pointer along Komet: icons magnify with tooltips, then System Settings bounces while it starts">
 </picture>
 
-## Gallery
-
-Real screenshots from KWin, in your browser's light or dark theme (Breeze Light / Breeze Dark).
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/rest-dark.png">
-  <img src="docs/gallery/rest-light.png" alt="The dock at rest: pinned apps, a separator, a running unpinned app, the trash">
-</picture>
-
-Pinned apps first, then running ones, then the trash; dots mark running apps. Blur and
-contrast come from the Plasma theme.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/previews-dark.png">
-  <img src="docs/gallery/previews-light.png" alt="Live window previews of two Dolphin windows above the dock">
-</picture>
-
-Rest on a running app for live previews of its windows; click one to switch to it.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/menu-dark.png">
-  <img src="docs/gallery/menu-light.png" alt="Right-click menu: New Window, Unpin, Close, Configure Dock">
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/bounce-dark.png">
-  <img src="docs/gallery/bounce-light.png" alt="An icon bouncing while its app starts">
-</picture>
-
-Right click for the usual actions; an app bounces while it starts.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/gallery/settings-dark.png">
-  <img src="docs/gallery/settings-light.png" alt="The Configure Komet window">
-</picture>
-
-Everything applies live. Regenerate these (and the clip at the top, also as `.mp4`) with `docs/gallery.sh light` and `docs/gallery.sh dark`
-(a private nested KWin with a throwaway home, so nothing on your desktop is touched).
-
 ## How it works
 
 Uses the same parts as plasmashell, so it looks and behaves like Plasma:
