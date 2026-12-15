@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QGuiApplication>
+#include <QWindow>
 #include <QIcon>
 #include <QProcess>
 #include <QQmlApplicationEngine>
@@ -521,6 +522,12 @@ int main(int argc, char **argv)
     }
     copyBuiltin(home() + QStringLiteral("default/")); // reference copy of the shipped UI, for diffs
 
+    // KIO launches apps (a click on a pin) with an activation token for the focus window or,
+    // as the dock never has focus, the first window there is; it creates that window if
+    // needed. With docks coming and going per screen, the first could be a never-shown popup
+    // window (menu, tooltip), and creating one of those outside its popup crashes in Qt.
+    // So the first window is this one: never shown, never destroyed, safe to create.
+    QWindow tokenWindow;
     Plasma::Theme theme;
     Host host(&theme, cmd == u"--safe");
     bus.registerObject(QStringLiteral("/Komet"), &host, QDBusConnection::ExportScriptableSlots);

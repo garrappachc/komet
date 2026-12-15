@@ -166,15 +166,24 @@ Window {
         launchInPlace: true
         separateLaunchers: true // pinned first; move() keeps them apart
         hideActivatedLaunchers: true
-        // Pins set from outside (another screen's dock, through komet.conf) don't move a
-        // running app in front of the separator by themselves; flipping this re-sorts.
-        onLauncherListChanged: { separateLaunchers = false; separateLaunchers = true; }
+        // Pins live in config.launchers. Not an alias: Settings would read the model's list
+        // while it is still empty and save that, wiping the pins (Plasma binds the same way).
+        launcherList: config.launchers
+        onLauncherListChanged: {
+            if (config.launchers.toString() !== launcherList.toString()) {
+                config.launchers = launcherList;
+            }
+            // Pins set from outside (another screen's dock, through komet.conf) don't move a
+            // running app in front of the separator by themselves; flipping this re-sorts.
+            separateLaunchers = false;
+            separateLaunchers = true;
+        }
     }
 
     // Pins and settings persist in ~/.config/komet/komet.conf
     Settings {
         id: config
-        property alias launchers: tasksModel.launcherList
+        property list<string> launchers: []
         property int iconSize: 48
         property int spacing: 12 // ~¼ icon: Linux icons fill their canvas, macOS ones have margins
         property real maxZoom: 1.7
@@ -469,28 +478,28 @@ Window {
         id: menu
         property Item task: null
         readonly property var m: task?.model ?? {}
-        readonly property bool pinned: task !== null && tasksModel.launcherList.length >= 0 && tasksModel.launcherPosition(m.LauncherUrlWithoutIcon) >= 0
+        readonly property bool pinned: task !== null && tasksModel.launcherList.length >= 0 && tasksModel.launcherPosition(m?.LauncherUrlWithoutIcon) >= 0
         popupType: Popup.Window // real xdg_popup, not clipped to the dock surface
 
         MenuItem {
             text: "New Window"
             icon.name: "window-new"
-            visible: menu.m.CanLaunchNewInstance === true
+            visible: menu.m?.CanLaunchNewInstance === true
             height: visible ? implicitHeight : 0
             onTriggered: tasksModel.requestNewInstance(menu.task.modelIndex())
         }
         MenuItem {
             text: menu.pinned ? "Unpin" : "Pin to Dock"
             icon.name: menu.pinned ? "window-unpin" : "window-pin"
-            visible: !!menu.m.LauncherUrlWithoutIcon && menu.m.LauncherUrlWithoutIcon.toString() !== ""
+            visible: !!menu.m?.LauncherUrlWithoutIcon && menu.m?.LauncherUrlWithoutIcon.toString() !== ""
             height: visible ? implicitHeight : 0
-            onTriggered: menu.pinned ? tasksModel.requestRemoveLauncher(menu.m.LauncherUrlWithoutIcon)
-                                     : tasksModel.requestAddLauncher(menu.m.LauncherUrlWithoutIcon)
+            onTriggered: menu.pinned ? tasksModel.requestRemoveLauncher(menu.m?.LauncherUrlWithoutIcon)
+                                     : tasksModel.requestAddLauncher(menu.m?.LauncherUrlWithoutIcon)
         }
         MenuItem {
-            text: menu.m.IsGroupParent ? "Close All" : "Close"
+            text: menu.m?.IsGroupParent ? "Close All" : "Close"
             icon.name: "window-close"
-            visible: menu.m.IsWindow === true
+            visible: menu.m?.IsWindow === true
             height: visible ? implicitHeight : 0
             onTriggered: tasksModel.requestClose(menu.task.modelIndex())
         }
