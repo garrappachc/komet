@@ -36,13 +36,22 @@ export QT_FORCE_STDERR_LOGGING=1
 unset DISPLAY
 sock=komet-e2e-$$
 kwin_wayland --virtual --output-count 2 --socket "$sock" --width $W --height $H >"$out/kwin.log" 2>&1 &
-# Bus-activated services (kactivitymanagerd, ksecretd, portals) outlive dbus-run-session.
 cleanup() {
-    kill ${EI_PID:-} $(jobs -p) 2>/dev/null; wait 2>/dev/null; rm -rf "$HOME"
-    for p in /proc/[0-9]*; do
-        [[ ${p#/proc/} == $$ ]] && continue
-        grep -qzx "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" "$p/environ" 2>/dev/null && kill "${p#/proc/}" 2>/dev/null
+    set +e # a failed kill (a job that already exited) must not end the cleanup early
+    kill ${EI_PID:-} $(jobs -p) 2>/dev/null; wait 2>/dev/null
+    # Bus-activated services (kactivitymanagerd, ksecretd, portals) outlive dbus-run-session,
+    # and dying apps can activate more, so sweep until a pass finds nothing on our bus.
+    local p left
+    for _ in $(seq 20); do
+        left=0
+        for p in /proc/[0-9]*; do
+            [[ ${p#/proc/} == $$ ]] && continue
+            grep -qzx "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" "$p/environ" 2>/dev/null && kill "${p#/proc/}" 2>/dev/null && left=1
+        done
+        (( left )) || break
+        sleep 0.3
     done
+    rm -rf "$HOME" # last, so a late service can't recreate it
 }
 trap cleanup EXIT
 for _ in $(seq 100); do [[ -S $XDG_RUNTIME_DIR/$sock ]] && break; sleep 0.1; done
